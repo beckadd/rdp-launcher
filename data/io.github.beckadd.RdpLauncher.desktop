@@ -2,9 +2,10 @@
 Type=Application
 Name=RDP Launcher
 Comment=Connect to AVD Remote Desktops via FreeRDP
-Exec=rdp-launcher
+Exec=rdp-launcher %u
 Icon=io.github.beckadd.RdpLauncher
 Terminal=false
 Categories=Network;RemoteAccess;
+MimeType=x-scheme-handler/ms-appx-web;
 StartupWMClass=io.github.beckadd.RdpLauncher
 StartupNotify=true

@@ -1,18 +1,10 @@
 # RDP Launcher
 
-A GNOME GTK4 / Libadwaita launcher for Azure Virtual Desktop (AVD) connections using FreeRDP with Azure AD (Entra ID) browser-based authentication.
-
-## Prerequisites
-
-RDP Launcher invokes the `com.freerdp.FreeRDP` Flatpak on the host:
-
-```bash
-flatpak install flathub com.freerdp.FreeRDP
-```
+A self-contained GNOME GTK4 / Libadwaita Flatpak launcher for Azure Virtual Desktop (AVD) connections with bundled FreeRDP 3, smartcard/audio/camera support, and native Azure AD (`ms-appx-web://`) browser authentication.
 
 ## Install via Flatpak (GHCR OCI)
 
-Add the Flatpak OCI remote (index hosted on GitHub Pages, OCI images served from GHCR):
+No external FreeRDP installation is required — FreeRDP 3 and the `ms-appx-web://` AAD redirect handler are bundled inside the Flatpak, and the `org.gnome.Platform` runtime is installed automatically from Flathub.
 
 ```bash
 flatpak remote-add --user --if-not-exists rdp-launcher \

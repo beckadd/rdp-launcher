@@ -13,8 +13,11 @@ import json
 import os
 import shlex
 import shutil
+import socket
 import subprocess
+import sys
 import threading
+import urllib.parse
 from pathlib import Path
 
 import gi
@@ -79,6 +82,49 @@ def discover_rdp_files(
 def is_flatpak() -> bool:
     """Returns True when running inside a Flatpak sandbox."""
     return Path("/.flatpak-info").exists()
+
+
+def get_aad_socket_dir() -> Path:
+    """Returns the runtime directory shared by the AAD helper and URI handler."""
+    runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+    flatpak_id = os.environ.get("FLATPAK_ID")
+    if flatpak_id:
+        sock_dir = runtime_dir / "app" / flatpak_id
+        sock_dir.mkdir(parents=True, exist_ok=True)
+        return sock_dir
+    return runtime_dir
+
+
+def handle_aad_redirect(url: str, socket_dir: Path | None = None) -> int:
+    """Forwards a ms-appx-web:// AAD redirect URL to the active helper's Unix socket."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.netloc.lower() != "microsoft.aad.brokerplugin":
+        return 0
+
+    state_values = urllib.parse.parse_qs(parsed.query).get("state")
+    if not state_values:
+        print(f"[rdp-launcher] no state parameter found in {url!r}", file=sys.stderr)
+        return 1
+
+    freerdp_id = state_values[0].split(".", 1)[0]
+    sock_dir = socket_dir if socket_dir is not None else get_aad_socket_dir()
+    sock_path = sock_dir / f"freerdp_aad_{freerdp_id}.sock"
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.connect(str(sock_path))
+            sock.sendall(url.encode() + b"\n")
+    except OSError as exc:
+        print(f"[rdp-launcher] could not reach {sock_path}: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def locate_xfreerdp(which_fn=shutil.which) -> str | None:
+    """Finds a bundled or local xfreerdp binary."""
+    for candidate in ("/app/bin/xfreerdp", "/app/bin/xfreerdp3"):
+        if Path(candidate).is_file():
+            return candidate
+    return which_fn("xfreerdp") or which_fn("xfreerdp3")
 
 
 def locate_bundled_helper(base_dir: Path = BASE_DIR) -> Path:
@@ -253,22 +299,13 @@ def build_freerdp_command(
     helper_path: Path | None = None,
     browser_cmd: str = "",
     in_flatpak: bool | None = None,
+    xfreerdp_bin: str | None = None,
 ) -> list[str]:
     inside = is_flatpak() if in_flatpak is None else in_flatpak
     resolved_helper = helper_path if helper_path is not None else locate_bundled_helper()
+    local_xfreerdp = xfreerdp_bin if xfreerdp_bin is not None else locate_xfreerdp()
 
-    cmd: list[str] = []
-    if inside:
-        cmd.extend(["flatpak-spawn", "--host"])
-    cmd.extend(["flatpak", "run", "--command=xfreerdp"])
-    cmd.append(f"--filesystem={resolved_helper.parent}:ro")
-    cmd.append(f"--filesystem={rdp_file.parent}:ro")
-    if browser_cmd.strip():
-        cmd.append(f"--env=FREERDP_AAD_BROWSER={browser_cmd.strip()}")
-        # Allow freerdp-xdg-aad-helper inside Flatpak to launch a host browser.
-        cmd.append("--talk-name=org.freedesktop.Flatpak")
-    cmd.extend([
-        "com.freerdp.FreeRDP",
+    freerdp_args = [
         str(rdp_file),
         f"/u:{account}",
         "/gateway:type:arm,timeout:180000",
@@ -288,7 +325,23 @@ def build_freerdp_command(
         # Override use multimon:i:1 in signed .rdpw files; Wayland fractional scaling can leave a pixel gap FreeRDP rejects.
         "-multimon",
         f"/scale-desktop:{scale}",
-    ])
+    ]
+
+    if local_xfreerdp:
+        return [local_xfreerdp, *freerdp_args]
+
+    cmd: list[str] = []
+    if inside:
+        cmd.extend(["flatpak-spawn", "--host"])
+    cmd.extend(["flatpak", "run", "--command=xfreerdp"])
+    cmd.append(f"--filesystem={resolved_helper.parent}:ro")
+    cmd.append(f"--filesystem={rdp_file.parent}:ro")
+    if browser_cmd.strip():
+        cmd.append(f"--env=FREERDP_AAD_BROWSER={browser_cmd.strip()}")
+        # Allow freerdp-xdg-aad-helper inside Flatpak to launch a host browser.
+        cmd.append("--talk-name=org.freedesktop.Flatpak")
+    cmd.append("com.freerdp.FreeRDP")
+    cmd.extend(freerdp_args)
     return cmd
 
 
@@ -657,26 +710,35 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
                 self._toast(f"Browser executable not found: {parts[0] if parts else ''}")
                 return
 
+        local_xfreerdp = locate_xfreerdp()
         bundled_helper = locate_bundled_helper()
         if not bundled_helper.is_file():
             self._toast(f"AAD helper not found: {bundled_helper}")
             return
 
-        try:
-            helper_path = stage_helper_for_host(bundled_helper)
-        except OSError as exc:
-            self._toast(f"Failed to prepare AAD helper: {exc}")
-            return
-
         rdp_name, rdp_path = self.rdp_items[rdp_idx]
-        try:
-            rdp_path = stage_rdp_for_host(rdp_path)
-        except OSError as exc:
-            self._toast(f"Failed to prepare RDP file: {exc}")
-            return
+        if local_xfreerdp:
+            helper_path = bundled_helper
+        else:
+            try:
+                helper_path = stage_helper_for_host(bundled_helper)
+                rdp_path = stage_rdp_for_host(rdp_path)
+            except OSError as exc:
+                self._toast(f"Failed to prepare connection files: {exc}")
+                return
+
         account = self.cfg["accounts"][acct_idx]
         scale = int(self.scale_row.get_value())
-        cmd = build_freerdp_command(rdp_path, account, scale, helper_path, browser_cmd)
+        cmd = build_freerdp_command(
+            rdp_path, account, scale, helper_path, browser_cmd, xfreerdp_bin=local_xfreerdp or ""
+        )
+
+        proc_env = os.environ.copy()
+        if local_xfreerdp:
+            if browser_cmd.strip():
+                proc_env["FREERDP_AAD_BROWSER"] = browser_cmd.strip()
+            else:
+                proc_env.pop("FREERDP_AAD_BROWSER", None)
 
         self.log_buffer.set_text("")
         self._append_log(f"$ {shlex.join(cmd)}\n\n")
@@ -685,6 +747,7 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
         try:
             self.proc = subprocess.Popen(
                 cmd,
+                env=proc_env,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -733,7 +796,10 @@ class RdpLauncherApp(Adw.Application):
         win.present()
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if args and args[0].lower().startswith("ms-appx-web://"):
+        return handle_aad_redirect(args[0])
     return RdpLauncherApp().run(None)
 
 

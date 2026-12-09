@@ -4,19 +4,149 @@ runtime-version: '49'
 sdk: org.gnome.Sdk
 command: rdp-launcher
 
+cleanup:
+  - /include
+  - /lib/cmake
+  - /lib/pkgconfig
+  - /lib/*.a
+  - /lib/*.la
+  - /share/doc
+  - /share/man
+
 finish-args:
   - --share=ipc
-  - --socket=fallback-x11
+  - --share=network
   - --socket=wayland
-  - --device=dri
-  # Launch host com.freerdp.FreeRDP and detect host browsers via flatpak-spawn --host
+  - --socket=x11
+  - --socket=pulseaudio
+  - --socket=pcsc
+  - --device=all
+  # Detect host browsers and launch custom host browsers for AAD auth
   - --talk-name=org.freedesktop.Flatpak
-  # Read .rdpw/.rdp files from home and preserve real host paths for FreeRDP
+  # Read .rdpw/.rdp files from home
   - --filesystem=home:ro
-  # Stage freerdp-xdg-aad-helper to a host-accessible path for com.freerdp.FreeRDP
+  # Preserve compatibility with previously staged files
   - --filesystem=xdg-data/io.github.beckadd.RdpLauncher:create
 
 modules:
+  - name: cjson
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts:
+      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+      - -DCMAKE_BUILD_TYPE:STRING=Release
+      - -DCMAKE_INSTALL_LIBDIR:PATH=lib
+      - -DENABLE_CJSON_TEST:BOOL=OFF
+    sources:
+      - type: archive
+        url: https://github.com/DaveGamble/cJSON/archive/refs/tags/v1.7.19.tar.gz
+        sha256: 7fa616e3046edfa7a28a32d5f9eacfd23f92900fe1f8ccd988c1662f30454562
+
+  - name: pcsc
+    buildsystem: meson
+    builddir: true
+    config-opts:
+      - -Dlibsystemd=false
+      - -Db_staticpic=true
+      - -Dlibusb=false
+      - -Dpolkit=false
+    sources:
+      - type: archive
+        url: https://github.com/LudovicRousseau/PCSC/archive/refs/tags/2.5.5.tar.gz
+        sha256: c204c6e15ec4fbf2b65068cc854956d2a40d6f0ee1fda45ed2576d3020304945
+
+  - name: uriparser
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts:
+      - -DCMAKE_BUILD_TYPE:STRING=Release
+      - -DCMAKE_INSTALL_LIBDIR:PATH=lib
+      - -DURIPARSER_BUILD_DOCS:BOOL=OFF
+      - -DURIPARSER_BUILD_TESTS:BOOL=OFF
+    sources:
+      - type: archive
+        url: https://github.com/uriparser/uriparser/releases/download/uriparser-1.0.3/uriparser-1.0.3.tar.xz
+        sha256: a327e438e238d6c9093f1845acc44dec20d4264639a3de1f3caf0927bd852e3b
+
+  - name: pkcs11-helper
+    buildsystem: autotools
+    sources:
+      - type: archive
+        url: https://github.com/OpenSC/pkcs11-helper/archive/refs/tags/pkcs11-helper-1.31.0.tar.gz
+        sha256: 585e0347892bdf45220b080c9eae9216b461f96369c19be1e4bb6d80a078dc6b
+      - type: script
+        dest-filename: autogen.sh
+        commands:
+          - autoreconf -vfi
+
+  - name: opensc
+    buildsystem: autotools
+    config-opts:
+      - --disable-assert
+      - --disable-fuzzing
+      - --disable-man
+      - --disable-strict
+      - --enable-p11_system_config_modules=/app/share/p11-kit/modules
+    sources:
+      - type: archive
+        url: https://github.com/OpenSC/OpenSC/releases/download/0.27.1/opensc-0.27.1.tar.gz
+        sha256: 976f4a23eaf3397a1a2c3a7aac80bf971a8c3d829c9a79f06145bfaeeae5eca7
+
+  - name: krb5
+    buildsystem: autotools
+    subdir: src
+    make-args:
+      - CFLAGS=-w
+    sources:
+      - type: archive
+        url: https://kerberos.org/dist/krb5/1.22/krb5-1.22.3.tar.gz
+        sha256: fe90af8441ad9fa9b064b8e53077cefb782a96f8a68276b031dc54af1789ff0b
+
+  - name: freerdp
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts:
+      - -DWITHOUT_FREERDP_3x_DEPRECATED=ON
+      - -DCMAKE_BUILD_TYPE:STRING=Release
+      - -DCMAKE_INSTALL_LIBDIR:PATH=lib
+      - -DBUILD_TESTING:BOOL=OFF
+      - -DWITH_MANPAGES:BOOL=OFF
+      - -DWITH_SERVER:BOOL=OFF
+      - -DWITH_SAMPLE:BOOL=OFF
+      - -DWITH_CLIENT_SDL2:BOOL=OFF
+      - -DWITH_CLIENT_SDL3:BOOL=OFF
+      - -DWITH_QT_AAD_AUTH_HELPER:BOOL=OFF
+      - -DWITH_WAYLAND:BOOL=OFF
+      - -DWITH_X11:BOOL=ON
+      - -DWITH_FUSE:BOOL=OFF
+      - -DWITH_CUPS:BOOL=OFF
+      - -DCHANNEL_URBDRC:BOOL=OFF
+      - -DCHANNEL_TSMF:BOOL=OFF
+      - -DCHANNEL_RDPEAR:BOOL=ON
+      - -DCHANNEL_RDPEAR_CLIENT:BOOL=ON
+      - -DCHANNEL_RDPECAM_CLIENT:BOOL=ON
+      - -DWITH_AAD:BOOL=ON
+      - -DWITH_PCSC:BOOL=ON
+      - -DWITH_PKCS11:BOOL=ON
+      - -DWITH_PULSE:BOOL=ON
+      - -DWITH_FFMPEG:BOOL=ON
+      - -DWITH_SWSCALE:BOOL=ON
+      - -DWITH_DSP_FFMPEG:BOOL=ON
+      - -DWITH_FAAC:BOOL=OFF
+      - -DWITH_FAAD2:BOOL=OFF
+      - -DWITH_OSS:BOOL=OFF
+      - -DWITH_INTERNAL_MD4:BOOL=ON
+      - -DWITH_INTERNAL_MD5:BOOL=ON
+      - -DWITH_INTERNAL_RC4:BOOL=ON
+      - -DWINPR_UTILS_IMAGE_PNG:BOOL=ON
+      - -DWINPR_UTILS_IMAGE_WEBP:BOOL=ON
+      - -DWINPR_UTILS_IMAGE_JPEG:BOOL=ON
+      - -DWITH_VERBOSE_WINPR_ASSERT:BOOL=OFF
+    sources:
+      - type: archive
+        url: https://pub.freerdp.com/releases/freerdp-3.34.2.tar.xz
+        sha256: 85fbae2b728b7cde64c284e1d12750df3c5bd09c7afb2856c1ce24710bf2cafd
+
   - name: rdp-launcher
     buildsystem: simple
     build-commands:

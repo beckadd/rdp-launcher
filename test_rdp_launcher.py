@@ -3,7 +3,9 @@
 
 import importlib.machinery
 import importlib.util
+import socket
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -39,7 +41,24 @@ class TestRdpLauncher(unittest.TestCase):
             p.write_text("full address:s:example.com\n", encoding="utf-8")
             self.assertEqual(launcher.parse_rdp_name(p), "Fallback Desktop")
 
-    def test_build_command_default_browser_host(self):
+    def test_build_command_bundled_xfreerdp(self):
+        cmd = launcher.build_freerdp_command(
+            rdp_file=Path("/tmp/Desktop.rdpw"),
+            account="user@example.com",
+            scale=175,
+            helper_path=Path("/app/libexec/freerdp-xdg-aad-helper"),
+            browser_cmd="/usr/bin/firefox",
+            in_flatpak=True,
+            xfreerdp_bin="/app/bin/xfreerdp",
+        )
+        self.assertEqual(cmd[0], "/app/bin/xfreerdp")
+        self.assertEqual(cmd[1], "/tmp/Desktop.rdpw")
+        self.assertIn("/u:user@example.com", cmd)
+        self.assertIn("-multimon", cmd)
+        self.assertIn("/scale-desktop:175", cmd)
+        self.assertTrue(any("auth-helper:/app/libexec/freerdp-xdg-aad-helper" in a for a in cmd))
+
+    def test_build_command_default_browser_host_fallback(self):
         cmd = launcher.build_freerdp_command(
             rdp_file=Path("/tmp/Desktop.rdpw"),
             account="user@example.com",
@@ -47,6 +66,7 @@ class TestRdpLauncher(unittest.TestCase):
             helper_path=BASE_DIR / "freerdp-xdg-aad-helper",
             browser_cmd="",
             in_flatpak=False,
+            xfreerdp_bin="",
         )
         self.assertEqual(cmd[:3], ["flatpak", "run", "--command=xfreerdp"])
         self.assertIn("com.freerdp.FreeRDP", cmd)
@@ -55,7 +75,7 @@ class TestRdpLauncher(unittest.TestCase):
         self.assertIn("/scale-desktop:175", cmd)
         self.assertFalse(any(a.startswith("--env=FREERDP_AAD_BROWSER=") for a in cmd))
 
-    def test_build_command_in_flatpak_uses_host_spawn(self):
+    def test_build_command_in_flatpak_uses_host_spawn_fallback(self):
         cmd = launcher.build_freerdp_command(
             rdp_file=Path("/tmp/Desktop.rdpw"),
             account="user@example.com",
@@ -63,6 +83,7 @@ class TestRdpLauncher(unittest.TestCase):
             helper_path=Path("/home/user/.local/share/io.github.beckadd.RdpLauncher/freerdp-xdg-aad-helper"),
             browser_cmd="/usr/bin/firefox --new-window",
             in_flatpak=True,
+            xfreerdp_bin="",
         )
         self.assertEqual(cmd[:5], ["flatpak-spawn", "--host", "flatpak", "run", "--command=xfreerdp"])
         self.assertIn("--filesystem=/home/user/.local/share/io.github.beckadd.RdpLauncher:ro", cmd)
@@ -70,6 +91,30 @@ class TestRdpLauncher(unittest.TestCase):
         self.assertIn("--env=FREERDP_AAD_BROWSER=/usr/bin/firefox --new-window", cmd)
         self.assertIn("--talk-name=org.freedesktop.Flatpak", cmd)
         self.assertIn("/scale-desktop:200", cmd)
+
+    def test_handle_aad_redirect_forwards_to_socket(self):
+        with tempfile.TemporaryDirectory() as td:
+            sock_dir = Path(td)
+            sock_path = sock_dir / "freerdp_aad_abc123def456.sock"
+            received = []
+
+            server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            server.bind(str(sock_path))
+            server.listen(1)
+
+            def accept_once():
+                conn, _ = server.accept()
+                with conn:
+                    received.append(conn.recv(4096).decode().strip())
+                server.close()
+
+            t = threading.Thread(target=accept_once, daemon=True)
+            t.start()
+            url = "ms-appx-web://Microsoft.AAD.BrokerPlugin/cid?code=xyz&state=abc123def456.orig"
+            rc = launcher.handle_aad_redirect(url, socket_dir=sock_dir)
+            t.join(timeout=2)
+            self.assertEqual(rc, 0)
+            self.assertEqual(received, [url])
 
     def test_stage_helper_for_host(self):
         with tempfile.TemporaryDirectory() as td:

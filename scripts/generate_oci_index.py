@@ -119,8 +119,7 @@ def main() -> int:
   <h1>RDP Launcher Flatpak Repository</h1>
   <p>OCI images are hosted on <code>ghcr.io/{args.repo_name}</code> with the Flatpak OCI index served here.</p>
   <h2>Install</h2>
-  <pre><code>flatpak install flathub com.freerdp.FreeRDP
-flatpak remote-add --user --if-not-exists rdp-launcher {pages_url}/rdp-launcher.flatpakrepo
+  <pre><code>flatpak remote-add --user --if-not-exists rdp-launcher {pages_url}/rdp-launcher.flatpakrepo
 flatpak install --user rdp-launcher {args.app_id}</code></pre>
   <p><a href="./rdp-launcher.flatpakrepo">Download rdp-launcher.flatpakrepo</a> · <a href="https://github.com/{args.repo_name}">Source on GitHub</a></p>
 </body>
