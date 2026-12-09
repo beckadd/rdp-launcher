@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.beckadd.RdpLauncher</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <name>RDP Launcher</name>
+  <summary>Connect to AVD Remote Desktops via FreeRDP</summary>
+
+  <description>
+    <p>
+      RDP Launcher is a GNOME GTK4 and Libadwaita launcher for Azure Virtual Desktop (AVD)
+      connections backed by FreeRDP with Azure AD (Entra ID) browser-based authentication.
+    </p>
+    <ul>
+      <li>Pick .rdpw and .rdp connection files and remember multiple accounts</li>
+      <li>Configure display scaling for HiDPI and Wayland setups</li>
+      <li>Select a preferred host browser for AAD sign-in redirects</li>
+      <li>Inspect live FreeRDP session output directly in the launcher</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">io.github.beckadd.RdpLauncher.desktop</launchable>
+
+  <url type="homepage">https://github.com/beckadd/rdp-launcher</url>
+  <url type="bugtracker">https://github.com/beckadd/rdp-launcher/issues</url>
+
+  <developer id="io.github.beckadd">
+    <name>Beck Addison</name>
+  </developer>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="0.1.0" date="2026-12-09">
+      <description>
+        <p>Initial Flatpak release.</p>
+      </description>
+    </release>
+  </releases>
+</component>

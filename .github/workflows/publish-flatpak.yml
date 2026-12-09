@@ -1,0 +1,140 @@
+name: Build and Publish Flatpak OCI
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  APP_ID: io.github.beckadd.RdpLauncher
+  MANIFEST_PATH: io.github.beckadd.RdpLauncher.yml
+  FLATPAK_BRANCH: stable
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PyGObject test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
+      - name: Run unit tests
+        run: python3 -m unittest discover -v
+
+  build:
+    name: Build Flatpak
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-49
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Flatpak Repository
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          manifest-path: ${{ env.MANIFEST_PATH }}
+          repository-name: repo
+          bundle: rdp-launcher.flatpak
+          branch: ${{ env.FLATPAK_BRANCH }}
+
+      - name: Export OCI Bundle
+        run: |
+          flatpak build-bundle \
+            --oci \
+            --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo \
+            repo \
+            oci-bundle-dir \
+            "${{ env.APP_ID }}" \
+            "${{ env.FLATPAK_BRANCH }}"
+
+      - name: Upload OCI Bundle Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: oci-bundle
+          path: oci-bundle-dir
+
+      - name: Upload Single-File Flatpak Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-bundle
+          path: rdp-launcher.flatpak
+
+  publish:
+    name: Publish OCI to GHCR and Index to Pages
+    needs: [ test, build ]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download OCI Bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: oci-bundle
+          path: oci-bundle-dir
+
+      - name: Install Skopeo
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y skopeo
+
+      - name: Push OCI Image to GHCR
+        id: push
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          IMAGE_REPO=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          skopeo login --username "${{ github.actor }}" --password-stdin ghcr.io <<< "$GITHUB_TOKEN"
+          skopeo copy \
+            --format oci \
+            --digestfile pushed-digest.txt \
+            oci:oci-bundle-dir \
+            "docker://ghcr.io/${IMAGE_REPO}:${{ env.FLATPAK_BRANCH }}"
+          DIGEST=$(cat pushed-digest.txt)
+          echo "repo=${IMAGE_REPO}" >> "$GITHUB_OUTPUT"
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Generate Flatpak OCI Static Index for GitHub Pages
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          REPO_NAME="${{ github.event.repository.name }}"
+          PAGES_URL="https://${OWNER}.github.io/${REPO_NAME}"
+          python3 scripts/generate_oci_index.py \
+            --oci-dir oci-bundle-dir \
+            --out-dir pages-site \
+            --registry https://ghcr.io \
+            --repo-name "${{ steps.push.outputs.repo }}" \
+            --tag "${{ env.FLATPAK_BRANCH }}" \
+            --digest "${{ steps.push.outputs.digest }}" \
+            --pages-url "${PAGES_URL}" \
+            --app-id "${{ env.APP_ID }}"
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages-site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

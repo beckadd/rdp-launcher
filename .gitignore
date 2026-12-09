@@ -1,0 +1,16 @@
+# Personal / local RDP files and scripts
+*.rdpw
+*.rdp
+connect.sh
+local.beckadd.RdpLauncher.desktop
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Flatpak build outputs
+.flatpak-builder/
+build-dir/
+repo/
+oci-bundle-dir/
+*.flatpak

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3584e4"/>
+      <stop offset="100%" stop-color="#1c71d8"/>
+    </linearGradient>
+    <linearGradient id="stand" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#77767b"/>
+      <stop offset="100%" stop-color="#5e5c64"/>
+    </linearGradient>
+  </defs>
+  <!-- Monitor stand -->
+  <rect x="52" y="96" width="24" height="14" rx="2" fill="url(#stand)"/>
+  <rect x="38" y="108" width="52" height="8" rx="4" fill="#3d3846"/>
+  <!-- Monitor bezel -->
+  <rect x="12" y="18" width="104" height="80" rx="10" fill="#241f31"/>
+  <!-- Screen -->
+  <rect x="18" y="24" width="92" height="68" rx="5" fill="url(#bg)"/>
+  <!-- Remote desktop window glyphs -->
+  <rect x="28" y="34" width="44" height="32" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+  <rect x="28" y="34" width="44" height="8" rx="4" fill="#deddda"/>
+  <rect x="56" y="48" width="44" height="32" rx="4" fill="#ffffff" fill-opacity="0.96"/>
+  <rect x="56" y="48" width="44" height="8" rx="4" fill="#99c1f1"/>
+  <!-- Connection chevrons -->
+  <path d="M70 64l6 5-6 5M86 64l-6 5 6 5" fill="none" stroke="#1c71d8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
