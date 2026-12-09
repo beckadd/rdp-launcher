@@ -17,7 +17,7 @@ finish-args:
   - --share=ipc
   - --share=network
   - --socket=wayland
-  - --socket=x11
+  - --socket=fallback-x11
   - --socket=pulseaudio
   - --socket=pcsc
   - --device=all
@@ -117,8 +117,8 @@ modules:
       - -DWITH_CLIENT_SDL2:BOOL=OFF
       - -DWITH_CLIENT_SDL3:BOOL=OFF
       - -DWITH_QT_AAD_AUTH_HELPER:BOOL=OFF
-      - -DWITH_WAYLAND:BOOL=OFF
-      - -DWITH_X11:BOOL=ON
+      - -DWITH_WAYLAND:BOOL=ON
+      - -DWITH_X11:BOOL=OFF
       - -DWITH_FUSE:BOOL=OFF
       - -DWITH_CUPS:BOOL=OFF
       - -DCHANNEL_URBDRC:BOOL=OFF

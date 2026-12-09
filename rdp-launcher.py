@@ -119,12 +119,12 @@ def handle_aad_redirect(url: str, socket_dir: Path | None = None) -> int:
     return 0
 
 
-def locate_xfreerdp(which_fn=shutil.which) -> str | None:
-    """Finds a bundled or local xfreerdp binary."""
-    for candidate in ("/app/bin/xfreerdp", "/app/bin/xfreerdp3"):
+def locate_freerdp(which_fn=shutil.which) -> str | None:
+    """Finds a bundled or local Wayland FreeRDP (wlfreerdp) binary."""
+    for candidate in ("/app/bin/wlfreerdp", "/app/bin/wlfreerdp3"):
         if Path(candidate).is_file():
             return candidate
-    return which_fn("xfreerdp") or which_fn("xfreerdp3")
+    return which_fn("wlfreerdp") or which_fn("wlfreerdp3")
 
 
 def locate_bundled_helper(base_dir: Path = BASE_DIR) -> Path:
@@ -299,11 +299,11 @@ def build_freerdp_command(
     helper_path: Path | None = None,
     browser_cmd: str = "",
     in_flatpak: bool | None = None,
-    xfreerdp_bin: str | None = None,
+    freerdp_bin: str | None = None,
 ) -> list[str]:
     inside = is_flatpak() if in_flatpak is None else in_flatpak
     resolved_helper = helper_path if helper_path is not None else locate_bundled_helper()
-    local_xfreerdp = xfreerdp_bin if xfreerdp_bin is not None else locate_xfreerdp()
+    local_freerdp = freerdp_bin if freerdp_bin is not None else locate_freerdp()
 
     freerdp_args = [
         str(rdp_file),
@@ -327,13 +327,13 @@ def build_freerdp_command(
         f"/scale-desktop:{scale}",
     ]
 
-    if local_xfreerdp:
-        return [local_xfreerdp, *freerdp_args]
+    if local_freerdp:
+        return [local_freerdp, *freerdp_args]
 
     cmd: list[str] = []
     if inside:
         cmd.extend(["flatpak-spawn", "--host"])
-    cmd.extend(["flatpak", "run", "--command=xfreerdp"])
+    cmd.extend(["flatpak", "run", "--command=wlfreerdp"])
     cmd.append(f"--filesystem={resolved_helper.parent}:ro")
     cmd.append(f"--filesystem={rdp_file.parent}:ro")
     if browser_cmd.strip():
@@ -710,14 +710,14 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
                 self._toast(f"Browser executable not found: {parts[0] if parts else ''}")
                 return
 
-        local_xfreerdp = locate_xfreerdp()
+        local_freerdp = locate_freerdp()
         bundled_helper = locate_bundled_helper()
         if not bundled_helper.is_file():
             self._toast(f"AAD helper not found: {bundled_helper}")
             return
 
         rdp_name, rdp_path = self.rdp_items[rdp_idx]
-        if local_xfreerdp:
+        if local_freerdp:
             helper_path = bundled_helper
         else:
             try:
@@ -730,11 +730,11 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
         account = self.cfg["accounts"][acct_idx]
         scale = int(self.scale_row.get_value())
         cmd = build_freerdp_command(
-            rdp_path, account, scale, helper_path, browser_cmd, xfreerdp_bin=local_xfreerdp or ""
+            rdp_path, account, scale, helper_path, browser_cmd, freerdp_bin=local_freerdp or ""
         )
 
         proc_env = os.environ.copy()
-        if local_xfreerdp:
+        if local_freerdp:
             if browser_cmd.strip():
                 proc_env["FREERDP_AAD_BROWSER"] = browser_cmd.strip()
             else:
