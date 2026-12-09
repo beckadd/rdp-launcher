@@ -33,18 +33,39 @@ jobs:
     name: Build Flatpak
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-49
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
       options: --privileged
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build Flatpak Repository
-        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+      - name: Restore flatpak-builder cache
+        uses: actions/cache@v4
         with:
-          manifest-path: ${{ env.MANIFEST_PATH }}
-          repository-name: repo
-          bundle: rdp-launcher.flatpak
-          branch: ${{ env.FLATPAK_BRANCH }}
+          path: .flatpak-builder
+          key: flatpak-builder-gnome50-${{ hashFiles('io.github.beckadd.RdpLauncher.yml') }}
+          restore-keys: |
+            flatpak-builder-gnome50-
+
+      - name: Build Flatpak Repository
+        run: |
+          flatpak-builder \
+            --force-clean \
+            --ccache \
+            --disable-rofiles-fuse \
+            --repo=repo \
+            --default-branch="${{ env.FLATPAK_BRANCH }}" \
+            --subject="Built from ${{ github.sha }}" \
+            flatpak_app \
+            "${{ env.MANIFEST_PATH }}"
+
+      - name: Export Single-File Flatpak Bundle
+        run: |
+          flatpak build-bundle \
+            --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo \
+            repo \
+            rdp-launcher.flatpak \
+            "${{ env.APP_ID }}" \
+            "${{ env.FLATPAK_BRANCH }}"
 
       - name: Export OCI Bundle
         run: |

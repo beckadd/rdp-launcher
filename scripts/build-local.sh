@@ -10,7 +10,7 @@ BUNDLE="$ROOT_DIR/rdp-launcher-local.flatpak"
 
 rm -rf "$BUILD_DIR" "$REPO_DIR" "$BUNDLE"
 
-flatpak build-init "$BUILD_DIR" "$APP_ID" org.gnome.Platform org.gnome.Platform 49
+flatpak build-init "$BUILD_DIR" "$APP_ID" org.gnome.Platform org.gnome.Platform 50
 
 install -Dm755 "$ROOT_DIR/rdp-launcher.py" "$BUILD_DIR/files/bin/rdp-launcher"
 install -Dm755 "$ROOT_DIR/freerdp-xdg-aad-helper" "$BUILD_DIR/files/libexec/freerdp-xdg-aad-helper"
