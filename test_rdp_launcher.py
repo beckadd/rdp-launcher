@@ -41,7 +41,7 @@ class TestRdpLauncher(unittest.TestCase):
             p.write_text("full address:s:example.com\n", encoding="utf-8")
             self.assertEqual(launcher.parse_rdp_name(p), "Fallback Desktop")
 
-    def test_build_command_bundled_wlfreerdp(self):
+    def test_build_command_bundled_sdl_freerdp(self):
         cmd = launcher.build_freerdp_command(
             rdp_file=Path("/tmp/Desktop.rdpw"),
             account="user@example.com",
@@ -49,9 +49,9 @@ class TestRdpLauncher(unittest.TestCase):
             helper_path=Path("/app/libexec/freerdp-xdg-aad-helper"),
             browser_cmd="/usr/bin/firefox",
             in_flatpak=True,
-            freerdp_bin="/app/bin/wlfreerdp",
+            freerdp_bin="/app/bin/sdl-freerdp",
         )
-        self.assertEqual(cmd[0], "/app/bin/wlfreerdp")
+        self.assertEqual(cmd[0], "/app/bin/sdl-freerdp")
         self.assertEqual(cmd[1], "/tmp/Desktop.rdpw")
         self.assertIn("/u:user@example.com", cmd)
         self.assertIn("-multimon", cmd)
@@ -68,7 +68,7 @@ class TestRdpLauncher(unittest.TestCase):
             in_flatpak=False,
             freerdp_bin="",
         )
-        self.assertEqual(cmd[:3], ["flatpak", "run", "--command=wlfreerdp"])
+        self.assertEqual(cmd[:3], ["flatpak", "run", "--command=sdl-freerdp"])
         self.assertIn("com.freerdp.FreeRDP", cmd)
         self.assertIn("/u:user@example.com", cmd)
         self.assertIn("-multimon", cmd)
@@ -85,7 +85,7 @@ class TestRdpLauncher(unittest.TestCase):
             in_flatpak=True,
             freerdp_bin="",
         )
-        self.assertEqual(cmd[:5], ["flatpak-spawn", "--host", "flatpak", "run", "--command=wlfreerdp"])
+        self.assertEqual(cmd[:5], ["flatpak-spawn", "--host", "flatpak", "run", "--command=sdl-freerdp"])
         self.assertIn("--filesystem=/home/user/.local/share/io.github.beckadd.RdpLauncher:ro", cmd)
         self.assertIn("--filesystem=/tmp:ro", cmd)
         self.assertIn("--env=FREERDP_AAD_BROWSER=/usr/bin/firefox --new-window", cmd)

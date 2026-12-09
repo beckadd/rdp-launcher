@@ -107,6 +107,7 @@ modules:
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
+      - -DWITHOUT_FREERDP_3x_DEPRECATED=ON
       - -DCMAKE_BUILD_TYPE:STRING=Release
       - -DCMAKE_INSTALL_LIBDIR:PATH=lib
       - -DBUILD_TESTING:BOOL=OFF
@@ -114,9 +115,10 @@ modules:
       - -DWITH_SERVER:BOOL=OFF
       - -DWITH_SAMPLE:BOOL=OFF
       - -DWITH_CLIENT_SDL2:BOOL=OFF
-      - -DWITH_CLIENT_SDL3:BOOL=OFF
+      - -DWITH_CLIENT_SDL3:BOOL=ON
+      - -DWITH_SDL_IMAGE_DIALOGS:BOOL=ON
       - -DWITH_QT_AAD_AUTH_HELPER:BOOL=OFF
-      - -DWITH_WAYLAND:BOOL=ON
+      - -DWITH_WAYLAND:BOOL=OFF
       - -DWITH_X11:BOOL=OFF
       - -DWITH_FUSE:BOOL=OFF
       - -DWITH_CUPS:BOOL=OFF
@@ -150,7 +152,7 @@ modules:
   - name: rdp-launcher
     buildsystem: simple
     build-commands:
-      - test -x /app/bin/wlfreerdp || test -x /app/bin/wlfreerdp3
+      - test -x /app/bin/sdl-freerdp || test -x /app/bin/sdl3-freerdp
       - install -Dm755 rdp-launcher.py /app/bin/rdp-launcher
       - install -Dm755 freerdp-xdg-aad-helper /app/libexec/freerdp-xdg-aad-helper
       - install -Dm644 data/io.github.beckadd.RdpLauncher.desktop /app/share/applications/io.github.beckadd.RdpLauncher.desktop

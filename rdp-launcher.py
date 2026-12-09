@@ -120,11 +120,11 @@ def handle_aad_redirect(url: str, socket_dir: Path | None = None) -> int:
 
 
 def locate_freerdp(which_fn=shutil.which) -> str | None:
-    """Finds a bundled or local Wayland FreeRDP (wlfreerdp) binary."""
-    for candidate in ("/app/bin/wlfreerdp", "/app/bin/wlfreerdp3"):
+    """Finds a bundled or local SDL3 FreeRDP (sdl-freerdp) binary."""
+    for candidate in ("/app/bin/sdl-freerdp", "/app/bin/sdl3-freerdp"):
         if Path(candidate).is_file():
             return candidate
-    return which_fn("wlfreerdp") or which_fn("wlfreerdp3")
+    return which_fn("sdl-freerdp") or which_fn("sdl3-freerdp")
 
 
 def locate_bundled_helper(base_dir: Path = BASE_DIR) -> Path:
@@ -333,7 +333,7 @@ def build_freerdp_command(
     cmd: list[str] = []
     if inside:
         cmd.extend(["flatpak-spawn", "--host"])
-    cmd.extend(["flatpak", "run", "--command=wlfreerdp"])
+    cmd.extend(["flatpak", "run", "--command=sdl-freerdp"])
     cmd.append(f"--filesystem={resolved_helper.parent}:ro")
     cmd.append(f"--filesystem={rdp_file.parent}:ro")
     if browser_cmd.strip():
@@ -734,6 +734,8 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
         )
 
         proc_env = os.environ.copy()
+        if proc_env.get("WAYLAND_DISPLAY"):
+            proc_env.setdefault("SDL_VIDEO_DRIVER", "wayland")
         if local_freerdp:
             if browser_cmd.strip():
                 proc_env["FREERDP_AAD_BROWSER"] = browser_cmd.strip()
