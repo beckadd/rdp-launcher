@@ -118,6 +118,38 @@ def stage_helper_for_host(
     return target
 
 
+def is_portal_path(path: Path) -> bool:
+    """Returns True if path is a Flatpak document-portal mount private to this sandbox."""
+    s = str(path)
+    return s.startswith("/run/flatpak/doc/") or "/doc/" in s and s.startswith("/run/user/")
+
+
+def stage_rdp_for_host(
+    rdp_file: Path,
+    host_dir: Path | None = None,
+    in_flatpak: bool | None = None,
+) -> Path:
+    """Returns an RDP file path accessible to host com.freerdp.FreeRDP.
+
+    Inside Flatpak, Gtk.FileDialog returns a document-portal path under
+    /run/flatpak/doc/<id>/... which is only mounted inside this sandbox.
+    We mirror portal-backed files into ~/.local/share/<APP_ID>/rdp/ so
+    com.freerdp.FreeRDP can open them.
+    """
+    inside = is_flatpak() if in_flatpak is None else in_flatpak
+    if not inside or not is_portal_path(rdp_file):
+        return rdp_file
+
+    target_dir = host_dir or (Path.home() / ".local" / "share" / APP_ID / "rdp")
+    target = target_dir / rdp_file.name
+    target_dir.mkdir(parents=True, exist_ok=True)
+    content = rdp_file.read_bytes()
+    if not target.is_file() or target.read_bytes() != content:
+        target.write_bytes(content)
+        target.chmod(0o600)
+    return target
+
+
 def which_host(binary: str, in_flatpak: bool | None = None) -> str | None:
     """Resolves an executable on the host (via flatpak-spawn when sandboxed)."""
     inside = is_flatpak() if in_flatpak is None else in_flatpak
@@ -563,7 +595,13 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
             except GLib.Error:
                 return
             if gfile and gfile.get_path():
-                chosen = str(Path(gfile.get_path()).resolve())
+                chosen_path = Path(gfile.get_path()).resolve()
+                try:
+                    chosen_path = stage_rdp_for_host(chosen_path)
+                except OSError as exc:
+                    self._toast(f"Failed to import RDP file: {exc}")
+                    return
+                chosen = str(chosen_path)
                 extras = self.cfg.setdefault("extra_rdp_files", [])
                 if chosen not in extras:
                     extras.append(chosen)
@@ -631,6 +669,11 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
             return
 
         rdp_name, rdp_path = self.rdp_items[rdp_idx]
+        try:
+            rdp_path = stage_rdp_for_host(rdp_path)
+        except OSError as exc:
+            self._toast(f"Failed to prepare RDP file: {exc}")
+            return
         account = self.cfg["accounts"][acct_idx]
         scale = int(self.scale_row.get_value())
         cmd = build_freerdp_command(rdp_path, account, scale, helper_path, browser_cmd)

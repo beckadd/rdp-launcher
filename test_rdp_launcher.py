@@ -87,6 +87,29 @@ class TestRdpLauncher(unittest.TestCase):
             self.assertEqual(staged.read_text(encoding="utf-8"), src.read_text(encoding="utf-8"))
             self.assertTrue(staged.stat().st_mode & 0o111)
 
+    def test_stage_rdp_for_host(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "Work Desktop.rdpw"
+            src.write_text("remotedesktopname:s:Work Desktop\n", encoding="utf-8")
+            host_dir = Path(td) / "rdp-staged"
+
+            # Non-portal path inside Flatpak is returned unchanged.
+            self.assertEqual(launcher.stage_rdp_for_host(src, host_dir=host_dir, in_flatpak=True), src)
+            self.assertTrue(launcher.is_portal_path(Path("/run/flatpak/doc/abc123/Work Desktop.rdpw")))
+            self.assertFalse(launcher.is_portal_path(Path("/home/user/Work Desktop.rdpw")))
+
+            # Portal path inside Flatpak is copied to host_dir.
+            orig_is_portal = launcher.is_portal_path
+            try:
+                launcher.is_portal_path = lambda _p: True
+                staged = launcher.stage_rdp_for_host(src, host_dir=host_dir, in_flatpak=True)
+            finally:
+                launcher.is_portal_path = orig_is_portal
+
+            self.assertEqual(staged, host_dir / "Work Desktop.rdpw")
+            self.assertEqual(staged.read_text(encoding="utf-8"), src.read_text(encoding="utf-8"))
+            self.assertEqual(staged.stat().st_mode & 0o777, 0o600)
+
     def test_config_round_trip(self):
         with tempfile.TemporaryDirectory() as td:
             cfg_path = Path(td) / "config.json"
