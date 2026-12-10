@@ -69,6 +69,22 @@ def ensure_handler_installed() -> None:
     routed back to us. Inside Flatpak, the app's own exported .desktop file handles
     x-scheme-handler/ms-appx-web natively."""
     if os.path.exists("/.flatpak-info"):
+        flatpak_id = os.environ.get("FLATPAK_ID")
+        if flatpak_id and shutil.which("flatpak-spawn"):
+            desktop_id = f"{flatpak_id}.desktop"
+            try:
+                query = subprocess.run(
+                    ["flatpak-spawn", "--host", "xdg-mime", "query", "default",
+                     "x-scheme-handler/ms-appx-web"],
+                    check=False, capture_output=True, text=True)
+                if query.stdout.strip() != desktop_id:
+                    subprocess.run(
+                        ["flatpak-spawn", "--host", "xdg-mime", "default",
+                         desktop_id, "x-scheme-handler/ms-appx-web"],
+                        check=False, capture_output=True)
+            except OSError as exc:
+                print(f"[xdg-aad-helper] warning: could not register {desktop_id} as "
+                      f"x-scheme-handler/ms-appx-web handler: {exc}", file=sys.stderr)
         return
     handler_path = locate_handler_path()
     if not handler_path:
