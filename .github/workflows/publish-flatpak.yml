@@ -90,12 +90,12 @@ jobs:
           path: rdp-launcher.flatpak
 
   publish:
-    name: Publish OCI to GHCR and Index to Pages
+    name: Publish OCI to GHCR, Pages Index, and GitHub Release
     needs: [ test, build ]
-    if: github.event_name != 'pull_request'
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       packages: write
       pages: write
       id-token: write
@@ -110,6 +110,12 @@ jobs:
         with:
           name: oci-bundle
           path: oci-bundle-dir
+
+      - name: Download Single-File Flatpak Bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: flatpak-bundle
+          path: .
 
       - name: Install Skopeo
         run: |
@@ -129,6 +135,13 @@ jobs:
             --digestfile pushed-digest.txt \
             oci:oci-bundle-dir \
             "docker://ghcr.io/${IMAGE_REPO}:${{ env.FLATPAK_BRANCH }}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            SEMVER_TAG="${GITHUB_REF_NAME#v}"
+            skopeo copy \
+              --format oci \
+              oci:oci-bundle-dir \
+              "docker://ghcr.io/${IMAGE_REPO}:${SEMVER_TAG}"
+          fi
           DIGEST=$(cat pushed-digest.txt)
           echo "repo=${IMAGE_REPO}" >> "$GITHUB_OUTPUT"
           echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
@@ -159,3 +172,13 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            rdp-launcher.flatpak \
+            --title "${GITHUB_REF_NAME}" \
+            --generate-notes

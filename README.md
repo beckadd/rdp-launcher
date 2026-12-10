@@ -33,3 +33,15 @@ Run unit tests:
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
+
+## Releasing (SemVer)
+
+Pushes to `main` run tests and build CI artifacts without publishing a Flatpak update. To publish a new release to GHCR, GitHub Pages, and GitHub Releases:
+
+1. Bump the version in `pyproject.toml`, `src/rdp_launcher/__init__.py`, and `data/io.github.beckadd.RdpLauncher.metainfo.xml`.
+2. Tag and push:
+
+```bash
+git tag -s v0.2.1 -m "Release v0.2.1"
+git push origin v0.2.1
+```
