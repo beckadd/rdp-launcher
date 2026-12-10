@@ -110,18 +110,18 @@ class TestKeyringAndConfig(unittest.TestCase):
 
 class TestAvdFeedParsing(unittest.TestCase):
     def test_parse_feed_discovery_xml(self):
-        xml = """<?xml version="1.0" encoding="utf-8"?>
-        <FeedDiscovery xmlns="http://schemas.microsoft.com/ts/2014/03/tswf">
-          <Feed URL="https://rdweb.wvd.azure.us/api/arm/v2/workspaces/ws1/feed" />
-          <Feed URL="/api/arm/v2/workspaces/ws2/feed" />
-        </FeedDiscovery>
+        xml = "\ufeff" + """<?xml version="1.0" encoding="utf-8"?>
+        <TenantFeedURLs xmlns="http://schemas.microsoft.com/ts/2014/03/tswfdiscovery">
+          <TenantFeedURL WorkspaceName="WS1" FeedURL="https://rdweb.wvd.azure.us/api/arm/feeddiscovery/tenants/1/webfeed?geo=USG" />
+          <TenantFeedURL WorkspaceName="WS2" FeedURL="/api/arm/feeddiscovery/tenants/2/webfeed?geo=USG" />
+        </TenantFeedURLs>
         """
         urls = parse_feed_discovery_urls(xml, "https://rdweb.wvd.azure.us/api/arm/feeddiscovery")
         self.assertEqual(
             urls,
             [
-                "https://rdweb.wvd.azure.us/api/arm/v2/workspaces/ws1/feed",
-                "https://rdweb.wvd.azure.us/api/arm/v2/workspaces/ws2/feed",
+                "https://rdweb.wvd.azure.us/api/arm/feeddiscovery/tenants/1/webfeed?geo=USG",
+                "https://rdweb.wvd.azure.us/api/arm/feeddiscovery/tenants/2/webfeed?geo=USG",
             ],
         )
 

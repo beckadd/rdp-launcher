@@ -39,7 +39,7 @@ def _http_get_text(url: str, access_token: str, accept: str) -> tuple[str, str]:
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
             content_type = resp.headers.get("Content-Type", "")
-            return resp.read().decode("utf-8", errors="replace"), content_type
+            return resp.read().decode("utf-8-sig", errors="replace"), content_type
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")[:300]
         raise FeedError(f"AVD feed request failed (HTTP {exc.code}): {body or exc.reason}") from exc
@@ -48,8 +48,8 @@ def _http_get_text(url: str, access_token: str, accept: str) -> tuple[str, str]:
 
 
 def parse_feed_discovery_urls(payload: str, base_url: str) -> list[str]:
-    """Extracts secondary feed URLs from a FeedDiscovery XML or JSON document."""
-    text = payload.strip()
+    """Extracts secondary feed URLs from a FeedDiscovery / TenantFeedURLs XML or JSON document."""
+    text = payload.lstrip("\ufeff").strip()
     if not text:
         return []
 
@@ -64,7 +64,7 @@ def parse_feed_discovery_urls(payload: str, base_url: str) -> list[str]:
             if isinstance(item, str) and item.startswith("http"):
                 urls.append(item)
             elif isinstance(item, dict):
-                for key in ("url", "URL", "feedUrl", "feed_url"):
+                for key in ("url", "URL", "feedUrl", "feed_url", "FeedURL"):
                     val = item.get(key)
                     if isinstance(val, str) and val:
                         urls.append(urllib.parse.urljoin(base_url, val))
@@ -81,8 +81,8 @@ def parse_feed_discovery_urls(payload: str, base_url: str) -> list[str]:
     urls = []
     for elem in root.iter():
         tag = _local_tag(elem.tag).lower()
-        if tag in ("feed", "workspace", "resourcefeed"):
-            for attr in ("URL", "Url", "url", "href"):
+        if tag in ("tenantfeedurl", "feed", "workspace", "resourcefeed"):
+            for attr in ("FeedURL", "FeedUrl", "URL", "Url", "url", "href"):
                 val = elem.attrib.get(attr)
                 if val:
                     urls.append(urllib.parse.urljoin(base_url, val))
@@ -94,7 +94,7 @@ def parse_feed_discovery_urls(payload: str, base_url: str) -> list[str]:
 def parse_resource_collection_xml(xml_text: str, base_url: str) -> list[AvdResource]:
     """Parses a [MS-TSWP] <ResourceCollection> XML feed into AvdResource items."""
     try:
-        root = ET.fromstring(xml_text)
+        root = ET.fromstring(xml_text.lstrip("\ufeff"))
     except ET.ParseError as exc:
         raise FeedError(f"Could not parse AVD resource feed XML: {exc}") from exc
 
