@@ -32,6 +32,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.2.0" date="2026-12-09">
+      <description>
+        <p>Add AVD account sign-in, OS keyring token storage, workspace/desktop enumeration, and multi-account switcher.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-09">
       <description>
         <p>Initial Flatpak release.</p>

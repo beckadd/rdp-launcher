@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rdp-launcher"
+version = "0.2.0"
+description = "GNOME GTK4 / Libadwaita launcher for Azure Virtual Desktop (AVD) via FreeRDP"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [{ name = "Beck Addison" }]
+dependencies = [
+    "PyGObject>=3.46",
+]
+
+[project.urls]
+Homepage = "https://github.com/beckadd/rdp-launcher"
+Repository = "https://github.com/beckadd/rdp-launcher"
+Issues = "https://github.com/beckadd/rdp-launcher/issues"
+
+[project.scripts]
+rdp-launcher = "rdp_launcher.cli:main"
+freerdp-xdg-aad-helper = "rdp_launcher.aad_helper:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

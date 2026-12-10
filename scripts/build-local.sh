@@ -12,8 +12,28 @@ rm -rf "$BUILD_DIR" "$REPO_DIR" "$BUNDLE"
 
 flatpak build-init "$BUILD_DIR" "$APP_ID" org.gnome.Platform org.gnome.Platform 50
 
-install -Dm755 "$ROOT_DIR/rdp-launcher.py" "$BUILD_DIR/files/bin/rdp-launcher"
-install -Dm755 "$ROOT_DIR/freerdp-xdg-aad-helper" "$BUILD_DIR/files/libexec/freerdp-xdg-aad-helper"
+# Install the Python package into /app/lib/rdp-launcher and tiny entry-point wrappers in /app/bin.
+mkdir -p "$BUILD_DIR/files/lib/rdp-launcher" "$BUILD_DIR/files/bin"
+cp -r "$ROOT_DIR/src/rdp_launcher" "$BUILD_DIR/files/lib/rdp-launcher/"
+
+cat > "$BUILD_DIR/files/bin/rdp-launcher" <<'EOF'
+#!/usr/bin/python3
+import sys
+sys.path.insert(0, "/app/lib/rdp-launcher")
+from rdp_launcher.cli import main
+raise SystemExit(main())
+EOF
+chmod 755 "$BUILD_DIR/files/bin/rdp-launcher"
+
+cat > "$BUILD_DIR/files/bin/freerdp-xdg-aad-helper" <<'EOF'
+#!/usr/bin/python3
+import sys
+sys.path.insert(0, "/app/lib/rdp-launcher")
+from rdp_launcher.aad_helper import main
+raise SystemExit(main())
+EOF
+chmod 755 "$BUILD_DIR/files/bin/freerdp-xdg-aad-helper"
+
 install -Dm644 "$ROOT_DIR/data/$APP_ID.desktop" "$BUILD_DIR/files/share/applications/$APP_ID.desktop"
 install -Dm644 "$ROOT_DIR/data/$APP_ID.metainfo.xml" "$BUILD_DIR/files/share/metainfo/$APP_ID.metainfo.xml"
 install -Dm644 "$ROOT_DIR/data/$APP_ID.svg" "$BUILD_DIR/files/share/icons/hicolor/scalable/apps/$APP_ID.svg"
@@ -21,9 +41,12 @@ install -Dm644 "$ROOT_DIR/data/$APP_ID.svg" "$BUILD_DIR/files/share/icons/hicolo
 flatpak build-finish "$BUILD_DIR" \
   --command=rdp-launcher \
   --share=ipc \
-  --socket=fallback-x11 \
+  --share=network \
   --socket=wayland \
-  --device=dri \
+  --socket=fallback-x11 \
+  --socket=pulseaudio \
+  --socket=pcsc \
+  --device=all \
   --talk-name=org.freedesktop.Flatpak \
   --filesystem=home:ro \
   --filesystem="xdg-data/$APP_ID:create"

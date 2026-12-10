@@ -1,10 +1,13 @@
 # RDP Launcher
 
-A self-contained GNOME GTK4 / Libadwaita Flatpak launcher for Azure Virtual Desktop (AVD) connections with bundled FreeRDP 3, smartcard/audio/camera support, and native Azure AD (`ms-appx-web://`) browser authentication.
+A self-contained GNOME GTK4 / Libadwaita Flatpak launcher for Azure Virtual Desktop (AVD) with:
+
+- **AVD Sign-In & Workspace Enumeration**: Authenticate via Entra ID (Azure US Government & Commercial) and automatically list your AVD workspaces, desktops, and RemoteApps.
+- **OS Keyring Token Storage**: Per-account OAuth2 access & refresh tokens are stored securely via `libsecret` (GNOME Keyring / XDG Secret Portal) and reused for AVD gateway connections.
+- **Multi-Account Switcher**: Switch between multiple AVD accounts from the header bar to view each account's machine list, plus open local `.rdpw`/`.rdp` files.
+- **Bundled FreeRDP 3 (SDL3 / Wayland)**: Includes FreeRDP 3.34.2, smartcard/PCSC/OpenSC/PKCS#11/Kerberos, audio, webcam, and native `ms-appx-web://` AAD redirect handling with zero external app prerequisites.
 
 ## Install via Flatpak (GHCR OCI)
-
-No external FreeRDP installation is required — FreeRDP 3 and the `ms-appx-web://` AAD redirect handler are bundled inside the Flatpak, and the `org.gnome.Platform` runtime is installed automatically from Flathub.
 
 ```bash
 flatpak remote-add --user --if-not-exists rdp-launcher \
@@ -19,14 +22,14 @@ To update later:
 flatpak update --user io.github.beckadd.RdpLauncher
 ```
 
-## Run Locally (Development)
+## Development
 
 ```bash
-./rdp-launcher.py
+PYTHONPATH=src python3 -m rdp_launcher
 ```
 
-Run tests:
+Run unit tests:
 
 ```bash
-python3 -m unittest discover -v
+PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```

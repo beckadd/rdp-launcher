@@ -153,8 +153,7 @@ modules:
     buildsystem: simple
     build-commands:
       - test -x /app/bin/sdl-freerdp || test -x /app/bin/sdl3-freerdp
-      - install -Dm755 rdp-launcher.py /app/bin/rdp-launcher
-      - install -Dm755 freerdp-xdg-aad-helper /app/libexec/freerdp-xdg-aad-helper
+      - pip3 install --verbose --exists-action=i --no-index --no-build-isolation --no-deps --prefix=/app .
       - install -Dm644 data/io.github.beckadd.RdpLauncher.desktop /app/share/applications/io.github.beckadd.RdpLauncher.desktop
       - install -Dm644 data/io.github.beckadd.RdpLauncher.metainfo.xml /app/share/metainfo/io.github.beckadd.RdpLauncher.metainfo.xml
       - install -Dm644 data/io.github.beckadd.RdpLauncher.svg /app/share/icons/hicolor/scalable/apps/io.github.beckadd.RdpLauncher.svg

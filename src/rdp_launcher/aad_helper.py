@@ -1,8 +1,7 @@
-#! /usr/bin/python3 -sP
-""" XDG "native browser" AAD auth helper.
+"""XDG native-browser AAD authentication helper for FreeRDP."""
 
+from __future__ import annotations
 
-"""
 import json
 import os
 import shlex
@@ -21,10 +20,6 @@ DESKTOP_FILE_NAME = "freerdp-aad-handler.desktop"
 
 
 def locate_handler_path() -> str | None:
-    """Finds the absolute path to freerdp-aad-handler, the script the OS invokes for
-    ms-appx-web:// redirects: first right next to this script (where an install puts it, and
-    also where it sits when both scripts are just run straight out of this source directory),
-    then falls back to PATH."""
     here = os.path.dirname(os.path.abspath(__file__))
     for name in ("freerdp-aad-handler", "freerdp_aad_handler.py"):
         candidate = os.path.join(here, name)
@@ -63,11 +58,6 @@ def get_aad_socket_dir() -> str:
 
 
 def ensure_handler_installed() -> None:
-    """Best-effort: makes sure freerdp-aad-handler.desktop is present in the user's own
-    applications directory and registered as the default handler for
-    x-scheme-handler/ms-appx-web, so the IdP's ms-appx-web:// broker redirect actually gets
-    routed back to us. Inside Flatpak, the app's own exported .desktop file handles
-    x-scheme-handler/ms-appx-web natively."""
     if os.path.exists("/.flatpak-info"):
         flatpak_id = os.environ.get("FLATPAK_ID")
         if flatpak_id and shutil.which("flatpak-spawn"):
@@ -86,10 +76,9 @@ def ensure_handler_installed() -> None:
                 print(f"[xdg-aad-helper] warning: could not register {desktop_id} as "
                       f"x-scheme-handler/ms-appx-web handler: {exc}", file=sys.stderr)
         return
+
     handler_path = locate_handler_path()
     if not handler_path:
-        print("[xdg-aad-helper] warning: could not locate freerdp-aad-handler next to this "
-              "script or on PATH - ms-appx-web:// redirects will not be caught", file=sys.stderr)
         return
 
     data_home = os.environ.get("XDG_DATA_HOME") or os.path.join(
@@ -108,7 +97,7 @@ def ensure_handler_installed() -> None:
             with open(dst, "wb") as f:
                 f.write(desired)
             subprocess.run(["update-desktop-database", apps_dir], check=False,
-                            capture_output=True)
+                           capture_output=True)
     except OSError as exc:
         print(f"[xdg-aad-helper] warning: could not install {dst!r}: {exc}", file=sys.stderr)
         return
@@ -119,24 +108,19 @@ def ensure_handler_installed() -> None:
             check=False, capture_output=True, text=True)
         if query.stdout.strip() != DESKTOP_FILE_NAME:
             subprocess.run(["xdg-mime", "default", DESKTOP_FILE_NAME,
-                             "x-scheme-handler/ms-appx-web"], check=False)
+                            "x-scheme-handler/ms-appx-web"], check=False)
     except OSError as exc:
         print(f"[xdg-aad-helper] warning: could not register as the default handler for "
               f"x-scheme-handler/ms-appx-web: {exc}", file=sys.stderr)
 
 
 def import_handle(arg_value: str) -> int:
-    """Reverses winpr_exportHandleToString() for the POSIX pipe case: the
-    value is 'P<hex-fd>' ('P' = HANDLE_TYPE_ANONYMOUS_PIPE, see
-    winpr/libwinpr/handle/handle.c)."""
     if not arg_value.startswith("P"):
         raise ValueError(f"unsupported handle type tag in {arg_value!r}")
     return int(arg_value[1:], 16)
 
 
 class JsonRpcChannel:
-    """Newline-delimited JSON over the raw cmdIn/cmdOut pipe fds."""
-
     def __init__(self, fd_in: int, fd_out: int):
         self._in = os.fdopen(fd_in, "rb", buffering=0)
         self._out = os.fdopen(fd_out, "wb", buffering=0)
@@ -144,8 +128,6 @@ class JsonRpcChannel:
         self._buf = b""
 
     def read_message(self):
-        """Returns the next parsed JSON object, {} for an unparsable line
-        (silently ignored per the protocol notes), or None on EOF."""
         while b"\n" not in self._buf:
             chunk = self._in.read(4096)
             if not chunk:
@@ -174,10 +156,6 @@ def make_error(msg_id, code, message):
 
 
 def rewrite_state(url: str, freerdp_id: str) -> tuple[str, bool]:
-    """Prefixes the /authorize url's state query parameter with
-    "<freerdp_id>.", adding one if none was present. Returns the rewritten
-    url and whether an original state value existed (so restore_state() can
-    reverse this exactly, including the "there was no state at all" case)."""
     parsed = urllib.parse.urlparse(url)
     qs = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
     had_state = False
@@ -195,8 +173,6 @@ def rewrite_state(url: str, freerdp_id: str) -> tuple[str, bool]:
 
 
 def restore_state(redirect_url: str, freerdp_id: str, had_original_state: bool) -> str:
-    """Reverses rewrite_state() on the redirect the IdP sent back, so FreeRDP
-    only ever sees the state value (or absence of one) it originally set."""
     parsed = urllib.parse.urlparse(redirect_url)
     qs = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
     prefix = freerdp_id + "."
@@ -206,7 +182,7 @@ def restore_state(redirect_url: str, freerdp_id: str, had_original_state: bool) 
             restored.append((key, value))
             continue
         if not had_original_state and value == freerdp_id:
-            continue  # FreeRDP never set a state - drop the param entirely
+            continue
         if value.startswith(prefix):
             restored.append((key, value[len(prefix):]))
         else:
@@ -223,9 +199,6 @@ def build_browser_command(
     in_flatpak: bool | None = None,
     which_fn=shutil.which,
 ) -> list[str]:
-    """Builds the argv to open the AAD auth URL. Uses FREERDP_AAD_BROWSER if set,
-    falling back to xdg-open (system default browser). Inside Flatpak, prefixes with
-    flatpak-spawn --host when the custom binary is not inside the sandbox."""
     raw = os.environ.get("FREERDP_AAD_BROWSER", "") if browser_env is None else browser_env
     cmd = shlex.split(raw.strip()) if raw and raw.strip() else []
     if not cmd:
@@ -265,12 +238,6 @@ class Session:
         url = params.get("url", "")
         redirect_uri = params.get("redirect_uri", "")
         timeout_ms = params.get("timeout_ms") or DEFAULT_TIMEOUT_MS
-
-        user_agent = params.get("user_agent", "")
-        if user_agent:
-            print("[xdgopen-aad-helper] warning: user_agent was configured, but this helper "
-                  "opens the system browser and cannot override its User-Agent; ignoring "
-                  "user_agent", file=sys.stderr)
 
         if not redirect_uri.lower().startswith(BROKER_SCHEME):
             with self.lock:
@@ -386,7 +353,7 @@ def reader_loop(channel: JsonRpcChannel, session: Session) -> None:
                 msg_id, {"protocol_version": 1, "helper": "freerdp-xdgopen-aad-helper/1.0"}))
         elif method == "navigate":
             threading.Thread(target=session.navigate, args=(msg_id, msg.get("params") or {}),
-                              daemon=True).start()
+                             daemon=True).start()
         elif method == "cancel":
             session.cancel()
         elif method == "shutdown":
@@ -394,7 +361,6 @@ def reader_loop(channel: JsonRpcChannel, session: Session) -> None:
         elif method == "exit":
             session.prepare_exit()
             break
-        # any other method: silently ignored, per the protocol's implementer notes
 
 
 def main() -> int:
@@ -423,7 +389,3 @@ def main() -> int:
     session = Session(channel)
     reader_loop(channel, session)
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
