@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -75,7 +76,6 @@ def load_config(path: Path | None = None) -> dict:
         "accounts": [],
         "selected_account": "",
         "extra_rdp_files": [],
-        "scale": DEFAULT_SCALE,
         "browser_mode": "default",
         "custom_browser": "",
         "session_defaults": {},
@@ -92,10 +92,10 @@ def load_config(path: Path | None = None) -> dict:
     raw_session_defaults = defaults.get("session_defaults")
     if not isinstance(raw_session_defaults, dict):
         raw_session_defaults = {}
-    if "scale" not in raw_session_defaults and "scale" in defaults:
-        raw_session_defaults["scale"] = defaults["scale"]
+    legacy_scale = defaults.pop("scale", None)
+    if "scale" not in raw_session_defaults and legacy_scale is not None:
+        raw_session_defaults["scale"] = legacy_scale
     defaults["session_defaults"] = SessionSettings.from_dict(raw_session_defaults).to_dict()
-    defaults["scale"] = defaults["session_defaults"]["scale"]
 
     if not isinstance(defaults.get("connection_overrides"), dict):
         defaults["connection_overrides"] = {}
@@ -124,7 +124,18 @@ def load_config(path: Path | None = None) -> dict:
 def save_config(cfg: dict, path: Path | None = None) -> None:
     cfg_path = path or default_config_path()
     cfg_path.parent.mkdir(parents=True, exist_ok=True)
-    cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+    payload = json.dumps(cfg, indent=2) + "\n"
+    fd, tmp_name = tempfile.mkstemp(dir=cfg_path.parent, prefix=".config.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(payload)
+        os.replace(tmp_name, cfg_path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def get_account_profiles(cfg: dict) -> list[AccountProfile]:

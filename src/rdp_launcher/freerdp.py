@@ -15,6 +15,7 @@ from pathlib import Path
 from . import APP_ID
 from .aad_helper import get_aad_socket_dir
 from .clouds import AVD_CLIENT_ID, AzureCloud, get_cloud
+from .protocols import SessionError
 from .session_settings import DEFAULT_SCALE, SessionSettings
 
 KNOWN_BROWSERS = [
@@ -253,15 +254,6 @@ def write_sdl_freerdp_config(
     return target
 
 
-def ensure_sdl_freerdp_config(config_dir: Path | None = None) -> Path:
-    """Ensures sdl-freerdp.json disables SDL client hotkeys unless already configured."""
-    base = config_dir or Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-    target = base / "freerdp" / "sdl-freerdp.json"
-    if not target.exists():
-        return write_sdl_freerdp_config(SessionSettings(), config_dir=config_dir)
-    return target
-
-
 def _rdp_file_enables_smart_sizing(rdp_file: Path) -> bool:
     """Returns True if an .rdp/.rdpw file enables smart sizing (incompatible with +dynamic-resolution)."""
     try:
@@ -294,6 +286,7 @@ def build_freerdp_command(
 
     gateway_parts = ["type:arm", "timeout:180000"]
     if access_token.strip():
+        # shortcut: FreeRDP 3.34 only accepts gateway access-token via CLI (visible in /proc/<pid>/cmdline); switch if FreeRDP adds stdin/file support
         gateway_parts.append(f"access-token:{access_token.strip()}")
 
     encoded_scope = urllib.parse.quote(target_cloud.avd_scope, safe="")
@@ -353,9 +346,11 @@ def build_freerdp_command(
 
     # Shared Folders
     for folder in cfg.shared_folders:
-        name = str(folder.get("name", "")).strip()
+        name = str(folder.get("name", "")).strip().replace(",", "_")
         path = str(folder.get("path", "")).strip()
         if name and path:
+            if "," in path:
+                raise ValueError(f"Shared folder path cannot contain commas: {path}")
             freerdp_args.append(f"/drive:{name},{path}")
 
     # Extra FreeRDP args
@@ -390,3 +385,77 @@ def redact_command_for_log(cmd: list[str]) -> list[str]:
         else:
             redacted.append(arg)
     return redacted
+
+
+class FreeRdpSessionHandler:
+    """Default SessionHandler implementation backed by SDL3 FreeRDP."""
+
+    def prepare_local_rdp(self, rdp_file: Path) -> Path:
+        return stage_rdp_for_host(rdp_file)
+
+    def launch(
+        self,
+        *,
+        rdp_file: Path,
+        account: str,
+        cloud: AzureCloud,
+        settings: SessionSettings,
+        access_token: str = "",
+        browser_cmd: str = "",
+    ) -> tuple[subprocess.Popen[str], str]:
+        local_freerdp = locate_freerdp()
+        bundled_helper = locate_bundled_helper()
+        if not bundled_helper.is_file():
+            raise SessionError(f"AAD helper not found: {bundled_helper}")
+
+        if local_freerdp:
+            helper_path = bundled_helper
+            target_rdp = rdp_file
+        else:
+            try:
+                helper_path = stage_helper_for_host(bundled_helper)
+                target_rdp = stage_rdp_for_host(rdp_file)
+            except OSError as exc:
+                raise SessionError(f"Failed to prepare connection files: {exc}") from exc
+
+        try:
+            write_sdl_freerdp_config(settings)
+        except OSError as exc:
+            print(f"[rdp-launcher] warning: could not write sdl-freerdp.json: {exc}", file=sys.stderr)
+
+        try:
+            cmd = build_freerdp_command(
+                rdp_file=target_rdp,
+                account=account,
+                helper_path=helper_path,
+                browser_cmd=browser_cmd,
+                cloud=cloud,
+                access_token=access_token,
+                freerdp_bin=local_freerdp or "",
+                settings=settings,
+            )
+        except ValueError as exc:
+            raise SessionError(f"Invalid Extra FreeRDP Arguments: {exc}") from exc
+
+        proc_env = os.environ.copy()
+        if proc_env.get("WAYLAND_DISPLAY"):
+            proc_env.setdefault("SDL_VIDEO_DRIVER", "wayland")
+        if local_freerdp:
+            if browser_cmd.strip():
+                proc_env["FREERDP_AAD_BROWSER"] = browser_cmd.strip()
+            else:
+                proc_env.pop("FREERDP_AAD_BROWSER", None)
+
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                env=proc_env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+        except OSError as exc:
+            raise SessionError(f"Failed to launch FreeRDP: {exc}") from exc
+
+        return proc, shlex.join(redact_command_for_log(cmd))

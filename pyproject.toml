@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rdp-launcher"
-version = "1.0.0a0"
+version = "1.0.0a1"
 description = "GNOME GTK4 / Libadwaita launcher for Azure Virtual Desktop (AVD) via FreeRDP"
 readme = "README.md"
 license = { text = "MIT" }
@@ -23,5 +23,18 @@ Issues = "https://github.com/beckadd/rdp-launcher/issues"
 rdp-launcher = "rdp_launcher.cli:main"
 freerdp-xdg-aad-helper = "rdp_launcher.aad_helper:main"
 
+[project.entry-points."rdp_launcher.auth"]
+avd = "rdp_launcher.auth:AvdAuthProvider"
+
+[project.entry-points."rdp_launcher.session"]
+freerdp = "rdp_launcher.freerdp:FreeRdpSessionHandler"
+
+[project.entry-points."rdp_launcher.ui"]
+gtk = "rdp_launcher.ui.app:GtkUiFrontend"
+
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

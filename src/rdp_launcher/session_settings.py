@@ -180,8 +180,6 @@ def set_global_session_setting(cfg: dict[str, Any], field_name: str, value: Any)
         defaults = {}
         cfg["session_defaults"] = defaults
     defaults[field_name] = value
-    if field_name == "scale":
-        cfg["scale"] = value
 
 
 def set_connection_override(

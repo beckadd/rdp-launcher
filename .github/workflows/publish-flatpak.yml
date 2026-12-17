@@ -25,9 +25,9 @@ jobs:
       - name: Install PyGObject test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-secret-1
+          sudo apt-get install -y python3-gi python3-pytest gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-secret-1
       - name: Run unit tests
-        run: PYTHONPATH=src python3 -m unittest discover -s tests -v
+        run: pytest -v
 
   build:
     name: Build Flatpak

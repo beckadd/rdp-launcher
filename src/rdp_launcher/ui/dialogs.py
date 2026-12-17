@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shlex
+import threading
 from pathlib import Path
 from typing import Any, Callable
 
@@ -222,17 +223,28 @@ class _SessionSettingsEditor:
 
     def _populate_monitors(self) -> None:
         self._clear_group(self.monitors_group)
-        settings = self._load_settings()
-        selected = set(settings.monitors)
-        detected = list_monitors(locate_freerdp())
+        self._add_tracked_row(
+            self.monitors_group,
+            Adw.ActionRow(title="Detecting monitors…"),
+        )
+        freerdp_bin = locate_freerdp()
 
+        def worker() -> None:
+            detected = list_monitors(freerdp_bin)
+            GLib.idle_add(self._render_monitors, detected)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _render_monitors(self, detected: list) -> bool:
+        self._clear_group(self.monitors_group)
+        selected = set(self._load_settings().monitors)
         if not detected:
             row = Adw.ActionRow(
                 title="No monitors detected",
                 subtitle="FreeRDP will use its default monitor selection.",
             )
             self._add_tracked_row(self.monitors_group, row)
-            return
+            return False
 
         for mon in detected:
             row = Adw.ActionRow(title=mon.label, subtitle=f"Position +{mon.x}+{mon.y}")
@@ -241,6 +253,7 @@ class _SessionSettingsEditor:
             row.add_prefix(check)
             row.set_activatable_widget(check)
             self._add_tracked_row(self.monitors_group, row)
+        return False
 
     def _on_monitor_toggled(self, check: Gtk.CheckButton, mon_id: int) -> None:
         if self._loading:
@@ -366,31 +379,40 @@ class _SessionSettingsEditor:
         )
         periph_group.add(self.mic_row)
 
-        cams = list_cameras()
-        cam_sub = (
-            f"Detected: {', '.join(c.name for c in cams)}"
-            if cams
-            else "Redirect V4L2 webcams (/dvc:rdpecam,sys:v4l)."
+        self.webcam_row = Adw.SwitchRow(
+            title="Webcam",
+            subtitle="Redirect V4L2 webcams (/dvc:rdpecam,sys:v4l).",
         )
-        self.webcam_row = Adw.SwitchRow(title="Webcam", subtitle=cam_sub)
         self.webcam_row.connect(
             "notify::active",
             lambda *_: self._emit("webcam", self.webcam_row.get_active()),
         )
         periph_group.add(self.webcam_row)
 
-        printers = list_printers()
-        printer_sub = (
-            f"Detected CUPS queues: {', '.join(printers)}"
-            if printers
-            else "Redirect local CUPS printers (/printer)."
+        self.printers_row = Adw.SwitchRow(
+            title="Printers",
+            subtitle="Redirect local CUPS printers (/printer).",
         )
-        self.printers_row = Adw.SwitchRow(title="Printers", subtitle=printer_sub)
         self.printers_row.connect(
             "notify::active",
             lambda *_: self._emit("printers", self.printers_row.get_active()),
         )
         periph_group.add(self.printers_row)
+
+        def _probe_peripherals() -> None:
+            cams = list_cameras()
+            printers = list_printers()
+
+            def _apply() -> bool:
+                if cams:
+                    self.webcam_row.set_subtitle(f"Detected: {', '.join(c.name for c in cams)}")
+                if printers:
+                    self.printers_row.set_subtitle(f"Detected CUPS queues: {', '.join(printers)}")
+                return False
+
+            GLib.idle_add(_apply)
+
+        threading.Thread(target=_probe_peripherals, daemon=True).start()
 
         page.add(periph_group)
 
@@ -473,8 +495,20 @@ class _SessionSettingsEditor:
 
     def _populate_usb_devices(self) -> None:
         self._clear_group(self.usb_group)
+        self._add_tracked_row(
+            self.usb_group,
+            Adw.ActionRow(title="Scanning USB devices…"),
+        )
+
+        def worker() -> None:
+            detected = list_usb_devices()
+            GLib.idle_add(self._render_usb_devices, detected)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _render_usb_devices(self, detected: list) -> bool:
+        self._clear_group(self.usb_group)
         selected = set(self._load_settings().usb_devices)
-        detected = list_usb_devices()
         detected_ids = {d.vid_pid for d in detected}
 
         for dev in detected:
@@ -503,6 +537,7 @@ class _SessionSettingsEditor:
         manual_row.connect("entry-activated", self._on_add_manual_usb, manual_row)
         manual_row.add_suffix(add_btn)
         self._add_tracked_row(self.usb_group, manual_row)
+        return False
 
     def _on_usb_toggled(self, row: Adw.SwitchRow, _pspec, vid_pid: str) -> None:
         if self._loading:

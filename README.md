@@ -31,7 +31,7 @@ PYTHONPATH=src python3 -m rdp_launcher
 Run unit tests:
 
 ```bash
-PYTHONPATH=src python3 -m unittest discover -s tests -v
+pytest -v
 ```
 
 ## Releasing (SemVer)

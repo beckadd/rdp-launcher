@@ -12,9 +12,9 @@ rm -rf "$BUILD_DIR" "$REPO_DIR" "$BUNDLE"
 
 flatpak build-init "$BUILD_DIR" "$APP_ID" org.gnome.Platform org.gnome.Platform 50
 
-# Install the Python package into /app/lib/rdp-launcher and tiny entry-point wrappers in /app/bin.
+# Install the Python package (including dist-info entry points) into /app/lib/rdp-launcher.
 mkdir -p "$BUILD_DIR/files/lib/rdp-launcher" "$BUILD_DIR/files/bin"
-cp -r "$ROOT_DIR/src/rdp_launcher" "$BUILD_DIR/files/lib/rdp-launcher/"
+pip3 install --no-deps --no-build-isolation --target="$BUILD_DIR/files/lib/rdp-launcher" "$ROOT_DIR"
 
 cat > "$BUILD_DIR/files/bin/rdp-launcher" <<'EOF'
 #!/usr/bin/python3

@@ -32,6 +32,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="1.0.0-alpha.1" date="2026-12-16">
+      <description>
+        <p>Modularize auth, session, and UI layers behind Protocols and entry-point plugins, migrate test suite to pytest, and harden config persistence, socket permissions, and async hardware discovery.</p>
+      </description>
+    </release>
     <release version="1.0.0-alpha" date="2026-12-16">
       <description>
         <p>Add multi-page FreeRDP session preferences, per-desktop overrides, desktop hardware discovery (monitors, cameras, USB passthrough, CUPS printers, portal-backed shared folders), and non-intrusive keyboard/SDL hotkey defaults.</p>

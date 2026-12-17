@@ -20,6 +20,8 @@ DESKTOP_FILE_NAME = "freerdp-aad-handler.desktop"
 
 
 def locate_handler_path() -> str | None:
+    if found := shutil.which("rdp-launcher"):
+        return found
     here = os.path.dirname(os.path.abspath(__file__))
     for name in ("freerdp-aad-handler", "freerdp_aad_handler.py"):
         candidate = os.path.join(here, name)
@@ -209,6 +211,73 @@ def build_browser_command(
     return [*cmd, url]
 
 
+def wait_for_aad_redirect(
+    session_id: str,
+    browser_cmd: list[str],
+    timeout_seconds: float = DEFAULT_TIMEOUT_MS / 1000.0,
+    cancel_event: threading.Event | None = None,
+    is_aborted=None,
+) -> tuple[str | None, str | None]:
+    """Binds a 0600 Unix socket, launches browser_cmd, and waits for the redirect URL."""
+    sock_dir = get_aad_socket_dir()
+    sock_path = os.path.join(sock_dir, f"freerdp_aad_{session_id}.sock")
+    try:
+        os.unlink(sock_path)
+    except FileNotFoundError:
+        pass
+
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    redirect_url: str | None = None
+    error: str | None = None
+    try:
+        old_umask = os.umask(0o077)
+        try:
+            server.bind(sock_path)
+        finally:
+            os.umask(old_umask)
+        os.chmod(sock_path, 0o600)
+        server.listen(1)
+        server.settimeout(0.5)
+
+        subprocess.Popen(browser_cmd)
+
+        deadline = time.monotonic() + timeout_seconds
+        while redirect_url is None and error is None:
+            if cancel_event is not None and cancel_event.is_set():
+                error = "user_cancelled"
+                break
+            if is_aborted is not None and is_aborted():
+                error = "shutting_down"
+                break
+            if time.monotonic() >= deadline:
+                error = "timeout"
+                break
+            try:
+                conn, _ = server.accept()
+            except socket.timeout:
+                continue
+            with conn:
+                conn.settimeout(2.0)
+                chunks: list[bytes] = []
+                try:
+                    while True:
+                        chunk = conn.recv(4096)
+                        if not chunk:
+                            break
+                        chunks.append(chunk)
+                except socket.timeout:
+                    pass
+            redirect_url = b"".join(chunks).decode("utf-8", errors="replace").strip()
+    finally:
+        server.close()
+        try:
+            os.unlink(sock_path)
+        except FileNotFoundError:
+            pass
+
+    return redirect_url, error
+
+
 class NavigateState:
     def __init__(self, freerdp_id: str):
         self.freerdp_id = freerdp_id
@@ -246,62 +315,26 @@ class Session:
             return
 
         effective_url, state.had_original_state = rewrite_state(url, state.freerdp_id)
+        browser_cmd = build_browser_command(effective_url)
+        print(
+            f"[xdgopen-aad-helper] navigate: opening browser {browser_cmd[0]!r} for "
+            f"{effective_url!r} (title={title!r})",
+            file=sys.stderr,
+        )
 
-        runtime_dir = get_aad_socket_dir()
-        sock_path = os.path.join(runtime_dir, f"freerdp_aad_{state.freerdp_id}.sock")
+        def _is_shutting_down() -> bool:
+            with self.lock:
+                return self.shutting_down
+
         try:
-            os.unlink(sock_path)
-        except FileNotFoundError:
-            pass
-
-        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        redirect_url = None
-        error = None
-        try:
-            server.bind(sock_path)
-            os.chmod(sock_path, 0o600)
-            server.listen(1)
-            server.settimeout(0.5)
-
-            browser_cmd = build_browser_command(effective_url)
-            print(f"[xdgopen-aad-helper] navigate: opening browser {browser_cmd[0]!r} for "
-                  f"{effective_url!r} (title={title!r}), waiting on {sock_path}", file=sys.stderr)
-            subprocess.Popen(browser_cmd)
-
-            deadline = time.monotonic() + timeout_ms / 1000.0
-            while redirect_url is None and error is None:
-                if state.cancelled.is_set():
-                    error = "user_cancelled"
-                    break
-                with self.lock:
-                    if self.shutting_down:
-                        error = "shutting_down"
-                        break
-                if time.monotonic() >= deadline:
-                    error = "timeout"
-                    break
-                try:
-                    conn, _ = server.accept()
-                except socket.timeout:
-                    continue
-                with conn:
-                    conn.settimeout(2.0)
-                    data = b""
-                    try:
-                        while True:
-                            chunk = conn.recv(4096)
-                            if not chunk:
-                                break
-                            data += chunk
-                    except socket.timeout:
-                        pass
-                redirect_url = data.decode(errors="replace").strip()
+            redirect_url, error = wait_for_aad_redirect(
+                state.freerdp_id,
+                browser_cmd,
+                timeout_seconds=timeout_ms / 1000.0,
+                cancel_event=state.cancelled,
+                is_aborted=_is_shutting_down,
+            )
         finally:
-            server.close()
-            try:
-                os.unlink(sock_path)
-            except FileNotFoundError:
-                pass
             with self.lock:
                 self.current = None
 

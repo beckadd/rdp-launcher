@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import shlex
 import subprocess
 import threading
@@ -15,11 +14,10 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
-from ..auth import AuthError, get_valid_token, interactive_login
+from ..auth import AuthError, AvdAuthProvider
 from ..avd_feed import FeedError, discover_avd_resources, download_resource_rdp
 from ..clouds import get_cloud
 from ..config import (
-    DEFAULT_SCALE,
     AccountProfile,
     AvdResource,
     get_account_profiles,
@@ -28,18 +26,8 @@ from ..config import (
     save_config,
     upsert_account_profile,
 )
-from ..freerdp import (
-    build_freerdp_command,
-    discover_rdp_files,
-    locate_bundled_helper,
-    locate_freerdp,
-    redact_command_for_log,
-    stage_helper_for_host,
-    stage_rdp_for_host,
-    which_host,
-    write_sdl_freerdp_config,
-)
-from ..keyring import TokenStore, create_default_token_store
+from ..freerdp import FreeRdpSessionHandler, discover_rdp_files, which_host
+from ..protocols import AuthProvider, SessionError, SessionHandler
 from ..session_settings import (
     avd_connection_key,
     get_connection_overrides,
@@ -50,7 +38,12 @@ from .dialogs import AddAccountDialog, ConnectionSettingsDialog, PreferencesDial
 
 
 class RdpLauncherWindow(Adw.ApplicationWindow):
-    def __init__(self, app: Adw.Application, token_store: TokenStore | None = None) -> None:
+    def __init__(
+        self,
+        app: Adw.Application,
+        auth: AuthProvider | None = None,
+        session: SessionHandler | None = None,
+    ) -> None:
         super().__init__(
             application=app,
             title="RDP Launcher",
@@ -58,7 +51,8 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
             default_height=600,
         )
         self.cfg = load_config()
-        self.token_store = token_store or create_default_token_store()
+        self.auth: AuthProvider = auth or AvdAuthProvider()
+        self.session: SessionHandler = session or FreeRdpSessionHandler()
         self.proc: subprocess.Popen | None = None
         self._busy = False
         self._workspace_groups: list[Adw.PreferencesGroup] = []
@@ -294,7 +288,7 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
         self._clear_group(self.account_status_group)
         if current is not None:
             cloud = get_cloud(current.cloud)
-            has_token = self.token_store.load(current.upn, current.cloud) is not None
+            has_token = self.auth.has_token(current.upn, cloud)
             self.account_status_group.set_title(current.upn)
             self.account_status_group.set_description(cloud.label)
             self.account_status_group.set_visible(True)
@@ -434,7 +428,7 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
         current = self._current_account()
         if current is None:
             return
-        self.token_store.delete(current.upn, current.cloud)
+        self.auth.clear_token(current.upn, get_cloud(current.cloud))
         remove_account_profile(self.cfg, current.upn)
         self._persist()
         self._toast(f"Removed {current.upn}")
@@ -449,6 +443,12 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
         if current is not None:
             self._start_account_sync(current, force_login=False)
 
+    def _ensure_token(self, profile: AccountProfile, cloud, browser_cmd: str, force_login: bool = False):
+        bundle = None if force_login else self.auth.get_valid_token(profile.upn, cloud)
+        if bundle is None:
+            bundle = self.auth.authenticate(profile.upn, cloud, browser_cmd=browser_cmd)
+        return bundle
+
     def _start_account_sync(self, profile: AccountProfile, force_login: bool) -> None:
         if self._busy:
             return
@@ -462,10 +462,7 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
         def worker() -> None:
             cloud = get_cloud(profile.cloud)
             try:
-                bundle = None if force_login else get_valid_token(self.token_store, profile.upn, cloud)
-                if bundle is None:
-                    bundle = interactive_login(cloud, login_hint=profile.upn, browser_cmd=browser_cmd)
-                    self.token_store.save(profile.upn, profile.cloud, bundle)
+                bundle = self._ensure_token(profile, cloud, browser_cmd, force_login=force_login)
                 resources = discover_avd_resources(cloud, bundle.access_token)
             except (AuthError, FeedError) as exc:
                 GLib.idle_add(self._on_sync_finished, profile, None, str(exc))
@@ -511,7 +508,7 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
             if gfile and gfile.get_path():
                 chosen_path = Path(gfile.get_path()).resolve()
                 try:
-                    chosen_path = stage_rdp_for_host(chosen_path)
+                    chosen_path = self.session.prepare_local_rdp(chosen_path)
                 except OSError as exc:
                     self._toast(f"Failed to import RDP file: {exc}")
                     return
@@ -575,10 +572,7 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
         def worker() -> None:
             cloud = get_cloud(profile.cloud)
             try:
-                bundle = get_valid_token(self.token_store, profile.upn, cloud)
-                if bundle is None:
-                    bundle = interactive_login(cloud, login_hint=profile.upn, browser_cmd=browser_cmd)
-                    self.token_store.save(profile.upn, profile.cloud, bundle)
+                bundle = self._ensure_token(profile, cloud, browser_cmd)
                 rdp_path = download_resource_rdp(profile.upn, resource, bundle.access_token)
             except (AuthError, FeedError, OSError) as exc:
                 GLib.idle_add(self._on_prepare_failed, str(exc))
@@ -607,7 +601,7 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
             return
 
         cloud = get_cloud(current.cloud)
-        bundle = get_valid_token(self.token_store, current.upn, cloud)
+        bundle = self.auth.get_valid_token(current.upn, cloud)
         access_token = bundle.access_token if bundle else ""
         self._launch_freerdp(
             display_name,
@@ -635,75 +629,28 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
         connection_key: str | None = None,
     ) -> bool:
         self._busy = False
-        local_freerdp = locate_freerdp()
-        bundled_helper = locate_bundled_helper()
-        if not bundled_helper.is_file():
-            self._toast(f"AAD helper not found: {bundled_helper}")
-            self._refresh_ui()
-            return False
-
-        if local_freerdp:
-            helper_path = bundled_helper
-        else:
-            try:
-                helper_path = stage_helper_for_host(bundled_helper)
-                rdp_path = stage_rdp_for_host(rdp_path)
-            except OSError as exc:
-                self._toast(f"Failed to prepare connection files: {exc}")
-                self._refresh_ui()
-                return False
-
         settings = resolve_session_settings(self.cfg, connection_key)
         cloud = get_cloud(profile.cloud)
         try:
-            write_sdl_freerdp_config(settings)
-        except OSError:
-            pass
-        try:
-            cmd = build_freerdp_command(
+            self.proc, cmd_display = self.session.launch(
                 rdp_file=rdp_path,
                 account=profile.upn,
-                helper_path=helper_path,
-                browser_cmd=browser_cmd,
                 cloud=cloud,
-                access_token=access_token,
-                freerdp_bin=local_freerdp or "",
                 settings=settings,
+                access_token=access_token,
+                browser_cmd=browser_cmd,
             )
-        except ValueError as exc:
-            self._toast(f"Invalid Extra FreeRDP Arguments: {exc}")
-            self._refresh_ui()
-            return False
-
-        proc_env = os.environ.copy()
-        if proc_env.get("WAYLAND_DISPLAY"):
-            proc_env.setdefault("SDL_VIDEO_DRIVER", "wayland")
-        if local_freerdp:
-            if browser_cmd.strip():
-                proc_env["FREERDP_AAD_BROWSER"] = browser_cmd.strip()
-            else:
-                proc_env.pop("FREERDP_AAD_BROWSER", None)
-
-        self.log_buffer.set_text("")
-        self._append_log(f"$ {shlex.join(redact_command_for_log(cmd))}\n\n")
-        self.status_label.set_label(f"Connected to {rdp_name} as {profile.upn}")
-        self.session_banner.set_title(f"Active session: {rdp_name} ({profile.upn})")
-
-        try:
-            self.proc = subprocess.Popen(
-                cmd,
-                env=proc_env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                bufsize=1,
-            )
-        except OSError as exc:
+        except SessionError as exc:
             self.proc = None
             self.status_label.set_label("")
-            self._toast(f"Failed to start FreeRDP: {exc}")
+            self._toast(str(exc))
             self._refresh_ui()
             return False
+
+        self.log_buffer.set_text("")
+        self._append_log(f"$ {cmd_display}\n\n")
+        self.status_label.set_label(f"Connected to {rdp_name} as {profile.upn}")
+        self.session_banner.set_title(f"Active session: {rdp_name} ({profile.upn})")
 
         self._refresh_ui()
         threading.Thread(target=self._watch_process, args=(self.proc, rdp_name), daemon=True).start()
@@ -712,6 +659,11 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
     def _append_log(self, text: str) -> bool:
         end = self.log_buffer.get_end_iter()
         self.log_buffer.insert(end, text)
+        if self.log_buffer.get_line_count() > 2000:
+            start = self.log_buffer.get_start_iter()
+            ok, trim_to = self.log_buffer.get_iter_at_line(500)
+            if ok:
+                self.log_buffer.delete(start, trim_to)
         return False
 
     def _watch_process(self, proc: subprocess.Popen, rdp_name: str) -> None:

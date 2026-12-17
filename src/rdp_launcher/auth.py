@@ -5,21 +5,17 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import os
 import secrets
-import socket
-import subprocess
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from pathlib import Path
 
-from .aad_helper import build_browser_command, ensure_handler_installed, get_aad_socket_dir
+from .aad_helper import build_browser_command, ensure_handler_installed, wait_for_aad_redirect
 from .clouds import AVD_CLIENT_ID, AVD_REDIRECT_URI, AzureCloud
-from .keyring import TokenBundle, TokenStore
+from .keyring import TokenBundle, TokenStore, create_default_token_store
 
 
 class AuthError(RuntimeError):
@@ -157,54 +153,17 @@ def interactive_login(
     state = f"{session_id}.{nonce}"
     verifier, challenge = generate_pkce_pair()
     auth_url = build_authorize_url(cloud, state=state, code_challenge=challenge, login_hint=login_hint)
-
-    sock_dir = Path(get_aad_socket_dir())
-    sock_dir.mkdir(parents=True, exist_ok=True)
-    sock_path = sock_dir / f"freerdp_aad_{session_id}.sock"
-    try:
-        sock_path.unlink()
-    except FileNotFoundError:
-        pass
-
-    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    redirect_url = ""
-    try:
-        server.bind(str(sock_path))
-        os.chmod(sock_path, 0o600)
-        server.listen(1)
-        server.settimeout(0.5)
-
-        cmd = build_browser_command(auth_url, browser_env=browser_cmd)
-        subprocess.Popen(cmd)
-
-        deadline = time.monotonic() + timeout_seconds
-        while not redirect_url:
-            if cancel_event is not None and cancel_event.is_set():
-                raise AuthError("Sign-in cancelled.")
-            if time.monotonic() >= deadline:
-                raise AuthError("Sign-in timed out waiting for browser redirect.")
-            try:
-                conn, _ = server.accept()
-            except socket.timeout:
-                continue
-            with conn:
-                conn.settimeout(2.0)
-                chunks: list[bytes] = []
-                try:
-                    while True:
-                        chunk = conn.recv(4096)
-                        if not chunk:
-                            break
-                        chunks.append(chunk)
-                except socket.timeout:
-                    pass
-                redirect_url = b"".join(chunks).decode("utf-8", errors="replace").strip()
-    finally:
-        server.close()
-        try:
-            sock_path.unlink()
-        except FileNotFoundError:
-            pass
+    cmd = build_browser_command(auth_url, browser_env=browser_cmd)
+    redirect_url, error = wait_for_aad_redirect(
+        session_id,
+        cmd,
+        timeout_seconds=timeout_seconds,
+        cancel_event=cancel_event,
+    )
+    if error == "user_cancelled":
+        raise AuthError("Sign-in cancelled.")
+    if error or not redirect_url:
+        raise AuthError("Sign-in timed out waiting for browser redirect.")
 
     code = parse_redirect_code(redirect_url, expected_state=state)
     return exchange_code_for_token(cloud, code=code, code_verifier=verifier)
@@ -229,3 +188,35 @@ def get_valid_token(
         return None
     store.save(upn, cloud.key, refreshed)
     return refreshed
+
+
+class AvdAuthProvider:
+    """Default AuthProvider implementation using Entra ID OAuth2 PKCE + OS keyring."""
+
+    def __init__(self, token_store: TokenStore | None = None) -> None:
+        self._store = token_store or create_default_token_store()
+
+    def has_token(self, upn: str, cloud: AzureCloud) -> bool:
+        return self._store.load(upn, cloud.key) is not None
+
+    def get_valid_token(self, upn: str, cloud: AzureCloud) -> TokenBundle | None:
+        return get_valid_token(self._store, upn, cloud)
+
+    def authenticate(
+        self,
+        upn: str,
+        cloud: AzureCloud,
+        *,
+        browser_cmd: str = "",
+    ) -> TokenBundle:
+        bundle = interactive_login(cloud, login_hint=upn, browser_cmd=browser_cmd)
+        self._store.save(upn, cloud.key, bundle)
+        return bundle
+
+    def clear_token(self, upn: str, cloud: AzureCloud) -> None:
+        self._store.delete(upn, cloud.key)
+
+    def handle_redirect(self, url: str) -> int:
+        from .freerdp import handle_aad_redirect
+
+        return handle_aad_redirect(url)
