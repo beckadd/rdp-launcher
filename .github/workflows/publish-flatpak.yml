@@ -89,19 +89,14 @@ jobs:
           name: flatpak-bundle
           path: rdp-launcher.flatpak
 
-  publish:
-    name: Publish OCI to GHCR, Pages Index, and GitHub Release
+  publish-release:
+    name: Publish OCI to GHCR and GitHub Release
     needs: [ test, build ]
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       packages: write
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -161,6 +156,45 @@ jobs:
             --pages-url "${PAGES_URL}" \
             --app-id "${{ env.APP_ID }}"
 
+      - name: Upload Pages Site Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pages-site
+          path: pages-site
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          EXTRA_ARGS=()
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            EXTRA_ARGS+=(--prerelease)
+          fi
+          gh release create "${GITHUB_REF_NAME}" \
+            rdp-launcher.flatpak \
+            --title "${GITHUB_REF_NAME}" \
+            --generate-notes \
+            "${EXTRA_ARGS[@]}"
+
+  deploy-pages:
+    name: Deploy Flatpak Index to GitHub Pages
+    needs: [ publish-release ]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download Pages Site Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: pages-site
+          path: pages-site
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
@@ -172,13 +206,3 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-
-      - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release create "${GITHUB_REF_NAME}" \
-            rdp-launcher.flatpak \
-            --title "${GITHUB_REF_NAME}" \
-            --generate-notes

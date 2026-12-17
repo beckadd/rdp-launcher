@@ -37,9 +37,16 @@ from ..freerdp import (
     stage_helper_for_host,
     stage_rdp_for_host,
     which_host,
+    write_sdl_freerdp_config,
 )
 from ..keyring import TokenStore, create_default_token_store
-from .dialogs import AddAccountDialog, PreferencesDialog
+from ..session_settings import (
+    avd_connection_key,
+    get_connection_overrides,
+    local_connection_key,
+    resolve_session_settings,
+)
+from .dialogs import AddAccountDialog, ConnectionSettingsDialog, PreferencesDialog
 
 
 class RdpLauncherWindow(Adw.ApplicationWindow):
@@ -321,17 +328,31 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
                 grp = Adw.PreferencesGroup(title=workspace_name)
                 for res in items:
                     icon = "computer-symbolic" if res.resource_type.lower() == "desktop" else "application-x-executable-symbolic"
+                    conn_key = avd_connection_key(current.upn, res.resource_id)
+                    has_overrides = bool(get_connection_overrides(self.cfg, conn_key))
+                    subtitle = f"{res.resource_type} • Custom settings" if has_overrides else res.resource_type
                     row = Adw.ActionRow(
                         title=res.title,
-                        subtitle=res.resource_type,
+                        subtitle=subtitle,
                         activatable=not running and not self._busy,
                     )
                     row.add_prefix(Gtk.Image.new_from_icon_name(icon))
+                    settings_btn = Gtk.Button(
+                        icon_name="emblem-system-symbolic",
+                        valign=Gtk.Align.CENTER,
+                        tooltip_text="Connection Settings",
+                    )
+                    settings_btn.add_css_class("flat")
+                    settings_btn.connect(
+                        "clicked",
+                        lambda _b, t=res.title, k=conn_key: self._open_connection_settings(t, k),
+                    )
                     connect_btn = Gtk.Button(label="Connect", valign=Gtk.Align.CENTER)
                     connect_btn.add_css_class("suggested-action")
                     connect_btn.set_sensitive(not running and not self._busy)
                     connect_btn.connect("clicked", lambda _b, p=current, r=res: self._connect_avd_resource(p, r))
                     row.connect("activated", lambda _r, p=current, r=res: self._connect_avd_resource(p, r))
+                    row.add_suffix(settings_btn)
                     row.add_suffix(connect_btn)
                     grp.add(row)
                 self.prefs_page.add(grp)
@@ -344,13 +365,27 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
         if local_files:
             self.local_group.set_visible(True)
             for display_name, path in local_files:
+                conn_key = local_connection_key(path)
+                has_overrides = bool(get_connection_overrides(self.cfg, conn_key))
+                subtitle = f"{path.name} • Custom settings" if has_overrides else path.name
                 row = Adw.ActionRow(
                     title=display_name,
-                    subtitle=path.name,
+                    subtitle=subtitle,
                     activatable=not running and not self._busy and current is not None,
                 )
                 row.add_prefix(Gtk.Image.new_from_icon_name("document-properties-symbolic"))
+                settings_btn = Gtk.Button(
+                    icon_name="emblem-system-symbolic",
+                    valign=Gtk.Align.CENTER,
+                    tooltip_text="Connection Settings",
+                )
+                settings_btn.add_css_class("flat")
+                settings_btn.connect(
+                    "clicked",
+                    lambda _b, t=display_name, k=conn_key: self._open_connection_settings(t, k),
+                )
                 connect_btn = Gtk.Button(label="Connect", valign=Gtk.Align.CENTER)
+                connect_btn.add_css_class("suggested-action")
                 connect_btn.set_sensitive(not running and not self._busy and current is not None)
                 connect_btn.connect("clicked", lambda _b, n=display_name, p=path: self._connect_local_rdp(n, p))
                 row.connect("activated", lambda _r, n=display_name, p=path: self._connect_local_rdp(n, p))
@@ -363,6 +398,7 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
                 remove_btn.add_css_class("flat")
                 remove_btn.connect("clicked", lambda _b, p=path: self._remove_local_rdp(p))
 
+                row.add_suffix(settings_btn)
                 row.add_suffix(connect_btn)
                 row.add_suffix(remove_btn)
                 self._add_tracked_row(self.local_group, row)
@@ -512,6 +548,19 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
                 return False, ""
         return True, browser_cmd
 
+    def _open_connection_settings(self, title: str, connection_key: str) -> None:
+        def on_changed() -> None:
+            self._persist()
+            self._refresh_ui()
+
+        dlg = ConnectionSettingsDialog(
+            connection_title=title,
+            cfg=self.cfg,
+            connection_key=connection_key,
+            on_changed=on_changed,
+        )
+        dlg.present(self)
+
     def _connect_avd_resource(self, profile: AccountProfile, resource: AvdResource) -> None:
         if self._busy or (self.proc is not None and self.proc.poll() is None):
             return
@@ -541,6 +590,7 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
                 profile,
                 bundle.access_token,
                 browser_cmd,
+                avd_connection_key(profile.upn, resource.resource_id),
             )
 
         threading.Thread(target=worker, daemon=True).start()
@@ -559,7 +609,14 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
         cloud = get_cloud(current.cloud)
         bundle = get_valid_token(self.token_store, current.upn, cloud)
         access_token = bundle.access_token if bundle else ""
-        self._launch_freerdp(display_name, rdp_path, current, access_token, browser_cmd)
+        self._launch_freerdp(
+            display_name,
+            rdp_path,
+            current,
+            access_token,
+            browser_cmd,
+            local_connection_key(rdp_path),
+        )
 
     def _on_prepare_failed(self, error: str) -> bool:
         self._busy = False
@@ -575,6 +632,7 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
         profile: AccountProfile,
         access_token: str,
         browser_cmd: str,
+        connection_key: str | None = None,
     ) -> bool:
         self._busy = False
         local_freerdp = locate_freerdp()
@@ -595,18 +653,27 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
                 self._refresh_ui()
                 return False
 
-        scale = int(self.cfg.get("scale", DEFAULT_SCALE))
+        settings = resolve_session_settings(self.cfg, connection_key)
         cloud = get_cloud(profile.cloud)
-        cmd = build_freerdp_command(
-            rdp_file=rdp_path,
-            account=profile.upn,
-            scale=scale,
-            helper_path=helper_path,
-            browser_cmd=browser_cmd,
-            cloud=cloud,
-            access_token=access_token,
-            freerdp_bin=local_freerdp or "",
-        )
+        try:
+            write_sdl_freerdp_config(settings)
+        except OSError:
+            pass
+        try:
+            cmd = build_freerdp_command(
+                rdp_file=rdp_path,
+                account=profile.upn,
+                helper_path=helper_path,
+                browser_cmd=browser_cmd,
+                cloud=cloud,
+                access_token=access_token,
+                freerdp_bin=local_freerdp or "",
+                settings=settings,
+            )
+        except ValueError as exc:
+            self._toast(f"Invalid Extra FreeRDP Arguments: {exc}")
+            self._refresh_ui()
+            return False
 
         proc_env = os.environ.copy()
         if proc_env.get("WAYLAND_DISPLAY"):

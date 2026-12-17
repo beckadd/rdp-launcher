@@ -8,8 +8,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .clouds import guess_cloud_for_upn
-
-DEFAULT_SCALE = 175
+from .session_settings import DEFAULT_SCALE, SessionSettings
 
 
 def default_config_path() -> Path:
@@ -79,6 +78,8 @@ def load_config(path: Path | None = None) -> dict:
         "scale": DEFAULT_SCALE,
         "browser_mode": "default",
         "custom_browser": "",
+        "session_defaults": {},
+        "connection_overrides": {},
     }
     try:
         data = json.loads(cfg_path.read_text(encoding="utf-8"))
@@ -86,6 +87,18 @@ def load_config(path: Path | None = None) -> dict:
             defaults.update(data)
     except (OSError, ValueError):
         pass
+
+    # Normalize session_defaults and migrate legacy top-level scale.
+    raw_session_defaults = defaults.get("session_defaults")
+    if not isinstance(raw_session_defaults, dict):
+        raw_session_defaults = {}
+    if "scale" not in raw_session_defaults and "scale" in defaults:
+        raw_session_defaults["scale"] = defaults["scale"]
+    defaults["session_defaults"] = SessionSettings.from_dict(raw_session_defaults).to_dict()
+    defaults["scale"] = defaults["session_defaults"]["scale"]
+
+    if not isinstance(defaults.get("connection_overrides"), dict):
+        defaults["connection_overrides"] = {}
 
     # Migrate legacy string account lists to structured AccountProfile dicts.
     normalized: list[dict] = []

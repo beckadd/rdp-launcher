@@ -20,6 +20,7 @@ finish-args:
   - --socket=fallback-x11
   - --socket=pulseaudio
   - --socket=pcsc
+  - --socket=cups
   - --device=all
   # Detect host browsers and launch custom host browsers for AAD auth
   - --talk-name=org.freedesktop.Flatpak
@@ -103,6 +104,15 @@ modules:
         url: https://kerberos.org/dist/krb5/1.22/krb5-1.22.3.tar.gz
         sha256: fe90af8441ad9fa9b064b8e53077cefb782a96f8a68276b031dc54af1789ff0b
 
+  - name: libusb
+    buildsystem: autotools
+    config-opts:
+      - --disable-udev
+    sources:
+      - type: archive
+        url: https://github.com/libusb/libusb/releases/download/v1.0.29/libusb-1.0.29.tar.bz2
+        sha256: 5977fc950f8d1395ccea9bd48c06b3f808fd3c2c961b44b0c2e6e29fc3a70a85
+
   - name: freerdp
     buildsystem: cmake-ninja
     builddir: true
@@ -121,8 +131,8 @@ modules:
       - -DWITH_WAYLAND:BOOL=OFF
       - -DWITH_X11:BOOL=OFF
       - -DWITH_FUSE:BOOL=OFF
-      - -DWITH_CUPS:BOOL=OFF
-      - -DCHANNEL_URBDRC:BOOL=OFF
+      - -DWITH_CUPS:BOOL=ON
+      - -DCHANNEL_URBDRC:BOOL=ON
       - -DCHANNEL_TSMF:BOOL=OFF
       - -DCHANNEL_RDPEAR:BOOL=ON
       - -DCHANNEL_RDPEAR_CLIENT:BOOL=ON

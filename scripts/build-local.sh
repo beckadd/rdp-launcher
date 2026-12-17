@@ -46,6 +46,7 @@ flatpak build-finish "$BUILD_DIR" \
   --socket=fallback-x11 \
   --socket=pulseaudio \
   --socket=pcsc \
+  --socket=cups \
   --device=all \
   --talk-name=org.freedesktop.Flatpak \
   --filesystem=home:ro \

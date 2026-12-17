@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import os
+import shlex
 import shutil
 import socket
 import subprocess
@@ -12,6 +15,7 @@ from pathlib import Path
 from . import APP_ID
 from .aad_helper import get_aad_socket_dir
 from .clouds import AVD_CLIENT_ID, AzureCloud, get_cloud
+from .session_settings import DEFAULT_SCALE, SessionSettings
 
 KNOWN_BROWSERS = [
     ("Firefox", "firefox"),
@@ -220,21 +224,73 @@ def detect_browsers(which_fn=None, in_flatpak: bool | None = None) -> list[tuple
     return found
 
 
+def write_sdl_freerdp_config(
+    settings: SessionSettings,
+    config_dir: Path | None = None,
+) -> Path:
+    """Writes SDL3 client preferences (hotkeys & scroll direction) to sdl-freerdp.json."""
+    base = config_dir or Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    target = base / "freerdp" / "sdl-freerdp.json"
+    existing: dict = {}
+    if target.is_file():
+        try:
+            loaded = json.loads(target.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                existing = loaded
+        except (OSError, ValueError):
+            existing = {}
+
+    if settings.sdl_hotkeys_enabled:
+        mods = [m.strip() for m in settings.sdl_hotkey_mod.split(",") if m.strip()]
+        existing["SDL_KeyModMask"] = mods or ["KMOD_RCTRL", "KMOD_RALT"]
+    else:
+        existing["SDL_KeyModMask"] = ["KMOD_NONE"]
+
+    existing["UseLocalMouseScrollDirection"] = bool(settings.local_scroll_direction)
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
+    return target
+
+
+def ensure_sdl_freerdp_config(config_dir: Path | None = None) -> Path:
+    """Ensures sdl-freerdp.json disables SDL client hotkeys unless already configured."""
+    base = config_dir or Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    target = base / "freerdp" / "sdl-freerdp.json"
+    if not target.exists():
+        return write_sdl_freerdp_config(SessionSettings(), config_dir=config_dir)
+    return target
+
+
+def _rdp_file_enables_smart_sizing(rdp_file: Path) -> bool:
+    """Returns True if an .rdp/.rdpw file enables smart sizing (incompatible with +dynamic-resolution)."""
+    try:
+        with rdp_file.open("r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if line.strip().lower() == "smart sizing:i:1":
+                    return True
+    except OSError:
+        pass
+    return False
+
+
 def build_freerdp_command(
     rdp_file: Path,
     account: str,
-    scale: int,
+    scale: int | None = None,
     helper_path: Path | None = None,
     browser_cmd: str = "",
     cloud: AzureCloud | None = None,
     access_token: str = "",
     in_flatpak: bool | None = None,
     freerdp_bin: str | None = None,
+    settings: SessionSettings | None = None,
 ) -> list[str]:
     inside = is_flatpak() if in_flatpak is None else in_flatpak
     resolved_helper = helper_path if helper_path is not None else locate_bundled_helper()
     local_freerdp = freerdp_bin if freerdp_bin is not None else locate_freerdp()
     target_cloud = cloud or get_cloud("usgov")
+    cfg = settings if settings is not None else SessionSettings(scale=scale if scale is not None else DEFAULT_SCALE)
 
     gateway_parts = ["type:arm", "timeout:180000"]
     if access_token.strip():
@@ -255,14 +311,56 @@ def build_freerdp_command(
             f"avd-access:{avd_access},"
             f"auth-helper:{resolved_helper}"
         ),
-        "/smartcard",
-        "/clipboard",
-        "/sound:sys:pulse",
-        "/microphone:sys:pulse",
-        "/dvc:rdpecam,sys:v4l",
-        "-multimon",
-        f"/scale-desktop:{scale}",
+        f"/scale-desktop:{cfg.scale}",
     ]
+
+    # Display
+    if cfg.fullscreen:
+        freerdp_args.append("/f")
+    if cfg.multimon:
+        freerdp_args.append("/multimon:on")
+    else:
+        freerdp_args.append("-multimon")
+    if cfg.monitors and (cfg.multimon or cfg.fullscreen):
+        freerdp_args.append(f"/monitors:{','.join(str(m) for m in cfg.monitors)}")
+    if (
+        cfg.dynamic_resolution
+        and not cfg.fullscreen
+        and not cfg.multimon
+        and not _rdp_file_enables_smart_sizing(rdp_file)
+    ):
+        freerdp_args.append("+dynamic-resolution")
+
+    # Input & Clipboard
+    freerdp_args.append("+grab-keyboard" if cfg.grab_keyboard else "-grab-keyboard")
+    freerdp_args.append("+grab-mouse" if cfg.grab_mouse else "-grab-mouse")
+    if cfg.clipboard_mode != "off":
+        freerdp_args.append(f"/clipboard:direction-to:{cfg.clipboard_mode}")
+
+    # Peripherals
+    if cfg.smartcard:
+        freerdp_args.append("/smartcard")
+    if cfg.audio_output:
+        freerdp_args.append("/sound:sys:pulse")
+    if cfg.microphone:
+        freerdp_args.append("/microphone:sys:pulse")
+    if cfg.webcam:
+        freerdp_args.append("/dvc:rdpecam,sys:v4l")
+    if cfg.printers:
+        freerdp_args.append("/printer")
+    if cfg.usb_devices:
+        freerdp_args.append(f"/usb:id:{'#'.join(cfg.usb_devices)}")
+
+    # Shared Folders
+    for folder in cfg.shared_folders:
+        name = str(folder.get("name", "")).strip()
+        path = str(folder.get("path", "")).strip()
+        if name and path:
+            freerdp_args.append(f"/drive:{name},{path}")
+
+    # Extra FreeRDP args
+    if cfg.extra_args.strip():
+        freerdp_args.extend(shlex.split(cfg.extra_args))
 
     if local_freerdp:
         return [local_freerdp, *freerdp_args]
