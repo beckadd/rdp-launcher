@@ -57,6 +57,6 @@ def get_cloud(key: str) -> AzureCloud:
 def guess_cloud_for_upn(upn: str) -> str:
     """Heuristically chooses Azure US Government for .mil/.gov UPNs, else Commercial."""
     domain = upn.strip().lower().rsplit("@", 1)[-1]
-    if domain.endswith(".mil") or domain.endswith(".gov") or domain.endswith(".us"):
+    if domain.endswith((".mil", ".gov", ".us")):
         return "usgov"
     return "commercial"

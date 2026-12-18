@@ -8,9 +8,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-_MONITOR_RE = re.compile(
-    r"^\s*(\*)?\s*\[(\d+)\]\s+(\d+)x(\d+)\s+([+-]\d+)([+-]\d+)"
-)
+_MONITOR_RE = re.compile(r"^\s*(\*)?\s*\[(\d+)\]\s+(\d+)x(\d+)\s+([+-]\d+)([+-]\d+)")
 
 
 @dataclass(frozen=True)
@@ -76,8 +74,8 @@ def _list_monitors_gdk() -> list[MonitorInfo]:
     try:
         import gi
 
-        gi.require_version("Gdk", "4.0")
-        from gi.repository import Gdk
+        gi.require_version("Gdk", "4.0")  # ty: ignore[missing-attribute]
+        from gi.repository import Gdk  # ty: ignore[missing-module-member]
 
         display = Gdk.Display.get_default()
         if display is None:
@@ -100,7 +98,7 @@ def _list_monitors_gdk() -> list[MonitorInfo]:
                 )
             )
         return result
-    except Exception:
+    except (ImportError, ValueError, RuntimeError):
         return []
 
 

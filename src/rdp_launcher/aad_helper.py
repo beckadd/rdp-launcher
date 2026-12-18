@@ -66,17 +66,37 @@ def ensure_handler_installed() -> None:
             desktop_id = f"{flatpak_id}.desktop"
             try:
                 query = subprocess.run(
-                    ["flatpak-spawn", "--host", "xdg-mime", "query", "default",
-                     "x-scheme-handler/ms-appx-web"],
-                    check=False, capture_output=True, text=True)
+                    [
+                        "flatpak-spawn",
+                        "--host",
+                        "xdg-mime",
+                        "query",
+                        "default",
+                        "x-scheme-handler/ms-appx-web",
+                    ],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
                 if query.stdout.strip() != desktop_id:
                     subprocess.run(
-                        ["flatpak-spawn", "--host", "xdg-mime", "default",
-                         desktop_id, "x-scheme-handler/ms-appx-web"],
-                        check=False, capture_output=True)
+                        [
+                            "flatpak-spawn",
+                            "--host",
+                            "xdg-mime",
+                            "default",
+                            desktop_id,
+                            "x-scheme-handler/ms-appx-web",
+                        ],
+                        check=False,
+                        capture_output=True,
+                    )
             except OSError as exc:
-                print(f"[xdg-aad-helper] warning: could not register {desktop_id} as "
-                      f"x-scheme-handler/ms-appx-web handler: {exc}", file=sys.stderr)
+                print(
+                    f"[xdg-aad-helper] warning: could not register {desktop_id} as "
+                    f"x-scheme-handler/ms-appx-web handler: {exc}",
+                    file=sys.stderr,
+                )
         return
 
     handler_path = locate_handler_path()
@@ -84,7 +104,8 @@ def ensure_handler_installed() -> None:
         return
 
     data_home = os.environ.get("XDG_DATA_HOME") or os.path.join(
-        os.path.expanduser("~"), ".local", "share")
+        os.path.expanduser("~"), ".local", "share"
+    )
     apps_dir = os.path.join(data_home, "applications")
     dst = os.path.join(apps_dir, DESKTOP_FILE_NAME)
     desired = build_desktop_entry(handler_path)
@@ -98,22 +119,39 @@ def ensure_handler_installed() -> None:
         if current != desired:
             with open(dst, "wb") as f:
                 f.write(desired)
-            subprocess.run(["update-desktop-database", apps_dir], check=False,
-                           capture_output=True)
+            subprocess.run(
+                ["update-desktop-database", apps_dir], check=False, capture_output=True
+            )
     except OSError as exc:
-        print(f"[xdg-aad-helper] warning: could not install {dst!r}: {exc}", file=sys.stderr)
+        print(
+            f"[xdg-aad-helper] warning: could not install {dst!r}: {exc}",
+            file=sys.stderr,
+        )
         return
 
     try:
         query = subprocess.run(
             ["xdg-mime", "query", "default", "x-scheme-handler/ms-appx-web"],
-            check=False, capture_output=True, text=True)
+            check=False,
+            capture_output=True,
+            text=True,
+        )
         if query.stdout.strip() != DESKTOP_FILE_NAME:
-            subprocess.run(["xdg-mime", "default", DESKTOP_FILE_NAME,
-                            "x-scheme-handler/ms-appx-web"], check=False)
+            subprocess.run(
+                [
+                    "xdg-mime",
+                    "default",
+                    DESKTOP_FILE_NAME,
+                    "x-scheme-handler/ms-appx-web",
+                ],
+                check=False,
+            )
     except OSError as exc:
-        print(f"[xdg-aad-helper] warning: could not register as the default handler for "
-              f"x-scheme-handler/ms-appx-web: {exc}", file=sys.stderr)
+        print(
+            f"[xdg-aad-helper] warning: could not register as the default handler for "
+            f"x-scheme-handler/ms-appx-web: {exc}",
+            file=sys.stderr,
+        )
 
 
 def import_handle(arg_value: str) -> int:
@@ -186,10 +224,13 @@ def restore_state(redirect_url: str, freerdp_id: str, had_original_state: bool) 
         if not had_original_state and value == freerdp_id:
             continue
         if value.startswith(prefix):
-            restored.append((key, value[len(prefix):]))
+            restored.append((key, value[len(prefix) :]))
         else:
-            print(f"[xdgopen-aad-helper] warning: state={value!r} missing expected "
-                  f"freerdp_id prefix {prefix!r}, passing through as-is", file=sys.stderr)
+            print(
+                f"[xdgopen-aad-helper] warning: state={value!r} missing expected "
+                f"freerdp_id prefix {prefix!r}, passing through as-is",
+                file=sys.stderr,
+            )
             restored.append((key, value))
     new_query = urllib.parse.urlencode(restored)
     return urllib.parse.urlunparse(parsed._replace(query=new_query))
@@ -201,7 +242,11 @@ def build_browser_command(
     in_flatpak: bool | None = None,
     which_fn=shutil.which,
 ) -> list[str]:
-    raw = os.environ.get("FREERDP_AAD_BROWSER", "") if browser_env is None else browser_env
+    raw = (
+        os.environ.get("FREERDP_AAD_BROWSER", "")
+        if browser_env is None
+        else browser_env
+    )
     cmd = shlex.split(raw.strip()) if raw and raw.strip() else []
     if not cmd:
         return ["xdg-open", url]
@@ -254,7 +299,7 @@ def wait_for_aad_redirect(
                 break
             try:
                 conn, _ = server.accept()
-            except socket.timeout:
+            except TimeoutError:
                 continue
             with conn:
                 conn.settimeout(2.0)
@@ -265,7 +310,7 @@ def wait_for_aad_redirect(
                         if not chunk:
                             break
                         chunks.append(chunk)
-                except socket.timeout:
+                except TimeoutError:
                     pass
             redirect_url = b"".join(chunks).decode("utf-8", errors="replace").strip()
     finally:
@@ -338,11 +383,13 @@ class Session:
             with self.lock:
                 self.current = None
 
-        if error:
-            self.channel.send(make_error(msg_id, 1, error))
+        if error or redirect_url is None:
+            self.channel.send(make_error(msg_id, 1, error or "empty_redirect"))
             return
 
-        redirect_url = restore_state(redirect_url, state.freerdp_id, state.had_original_state)
+        redirect_url = restore_state(
+            redirect_url, state.freerdp_id, state.had_original_state
+        )
 
         parsed = urllib.parse.urlparse(redirect_url)
         qs = urllib.parse.parse_qs(parsed.query)
@@ -353,7 +400,9 @@ class Session:
             self.channel.send(make_error(msg_id, 1, message))
             return
 
-        self.channel.send(make_result(msg_id, {"status": "ok", "redirect_url": redirect_url}))
+        self.channel.send(
+            make_result(msg_id, {"status": "ok", "redirect_url": redirect_url})
+        )
 
     def cancel(self) -> None:
         with self.lock:
@@ -382,11 +431,18 @@ def reader_loop(channel: JsonRpcChannel, session: Session) -> None:
         msg_id = msg.get("id")
 
         if method == "hello":
-            channel.send(make_result(
-                msg_id, {"protocol_version": 1, "helper": "freerdp-xdgopen-aad-helper/1.0"}))
+            channel.send(
+                make_result(
+                    msg_id,
+                    {"protocol_version": 1, "helper": "freerdp-xdgopen-aad-helper/1.0"},
+                )
+            )
         elif method == "navigate":
-            threading.Thread(target=session.navigate, args=(msg_id, msg.get("params") or {}),
-                             daemon=True).start()
+            threading.Thread(
+                target=session.navigate,
+                args=(msg_id, msg.get("params") or {}),
+                daemon=True,
+            ).start()
         elif method == "cancel":
             session.cancel()
         elif method == "shutdown":
@@ -401,12 +457,15 @@ def main() -> int:
     cmd_out_arg = None
     for arg in sys.argv[1:]:
         if arg.startswith("--cmdInFd="):
-            cmd_in_arg = arg[len("--cmdInFd="):]
+            cmd_in_arg = arg[len("--cmdInFd=") :]
         elif arg.startswith("--cmdOutFd="):
-            cmd_out_arg = arg[len("--cmdOutFd="):]
+            cmd_out_arg = arg[len("--cmdOutFd=") :]
 
     if not cmd_in_arg or not cmd_out_arg:
-        print(f"usage: {sys.argv[0]} --cmdInFd=<handle> --cmdOutFd=<handle>", file=sys.stderr)
+        print(
+            f"usage: {sys.argv[0]} --cmdInFd=<handle> --cmdOutFd=<handle>",
+            file=sys.stderr,
+        )
         return 1
 
     try:

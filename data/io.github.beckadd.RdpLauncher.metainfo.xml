@@ -32,6 +32,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="1.1.0-alpha" date="2026-12-18">
+      <description>
+        <p>Add a native Qt6 / QML (Qt Quick Controls 2) UI frontend plugin (rdp-launcher-ui-qt) selectable via --ui qt or RDP_LAUNCHER_UI, migrate the GTK4/Libadwaita UI to declarative GTK Blueprints in a dedicated uv workspace package (rdp-launcher-ui-gtk), and pass default ruff and ty checks across the project.</p>
+      </description>
+    </release>
     <release version="1.0.0-alpha.1" date="2026-12-16">
       <description>
         <p>Modularize auth, session, and UI layers behind Protocols and entry-point plugins, migrate test suite to pytest, and harden config persistence, socket permissions, and async hardware discovery.</p>

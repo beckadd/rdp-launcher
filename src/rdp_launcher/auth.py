@@ -13,7 +13,11 @@ import urllib.parse
 import urllib.request
 import uuid
 
-from .aad_helper import build_browser_command, ensure_handler_installed, wait_for_aad_redirect
+from .aad_helper import (
+    build_browser_command,
+    ensure_handler_installed,
+    wait_for_aad_redirect,
+)
 from .clouds import AVD_CLIENT_ID, AVD_REDIRECT_URI, AzureCloud
 from .keyring import TokenBundle, TokenStore, create_default_token_store
 
@@ -24,7 +28,9 @@ class AuthError(RuntimeError):
 
 def generate_pkce_pair() -> tuple[str, str]:
     """Returns (code_verifier, code_challenge) using S256."""
-    verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode("ascii")
+    verifier = (
+        base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode("ascii")
+    )
     digest = hashlib.sha256(verifier.encode("ascii")).digest()
     challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
     return verifier, challenge
@@ -152,7 +158,9 @@ def interactive_login(
     nonce = secrets.token_urlsafe(12)
     state = f"{session_id}.{nonce}"
     verifier, challenge = generate_pkce_pair()
-    auth_url = build_authorize_url(cloud, state=state, code_challenge=challenge, login_hint=login_hint)
+    auth_url = build_authorize_url(
+        cloud, state=state, code_challenge=challenge, login_hint=login_hint
+    )
     cmd = build_browser_command(auth_url, browser_env=browser_cmd)
     redirect_url, error = wait_for_aad_redirect(
         session_id,

@@ -37,7 +37,9 @@ def is_flatpak() -> bool:
 
 def is_portal_path(path: Path) -> bool:
     s = str(path)
-    return s.startswith("/run/flatpak/doc/") or ("/doc/" in s and s.startswith("/run/user/"))
+    return s.startswith("/run/flatpak/doc/") or (
+        "/doc/" in s and s.startswith("/run/user/")
+    )
 
 
 def parse_rdp_name(path: Path) -> str:
@@ -70,7 +72,9 @@ def discover_rdp_files(
         if p.is_file():
             resolved = p.resolve()
             seen.setdefault(resolved, parse_rdp_name(resolved))
-    return sorted(((name, path) for path, name in seen.items()), key=lambda x: x[0].lower())
+    return sorted(
+        ((name, path) for path, name in seen.items()), key=lambda x: x[0].lower()
+    )
 
 
 def handle_aad_redirect(url: str, socket_dir: Path | None = None) -> int:
@@ -175,7 +179,9 @@ def which_host(binary: str, in_flatpak: bool | None = None) -> str | None:
         return None
 
 
-def detect_browsers(which_fn=None, in_flatpak: bool | None = None) -> list[tuple[str, str]]:
+def detect_browsers(
+    which_fn=None, in_flatpak: bool | None = None
+) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
     seen_paths: set[str] = set()
 
@@ -230,7 +236,9 @@ def write_sdl_freerdp_config(
     config_dir: Path | None = None,
 ) -> Path:
     """Writes SDL3 client preferences (hotkeys & scroll direction) to sdl-freerdp.json."""
-    base = config_dir or Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    base = config_dir or Path(
+        os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")
+    )
     target = base / "freerdp" / "sdl-freerdp.json"
     existing: dict = {}
     if target.is_file():
@@ -279,10 +287,16 @@ def build_freerdp_command(
     settings: SessionSettings | None = None,
 ) -> list[str]:
     inside = is_flatpak() if in_flatpak is None else in_flatpak
-    resolved_helper = helper_path if helper_path is not None else locate_bundled_helper()
+    resolved_helper = (
+        helper_path if helper_path is not None else locate_bundled_helper()
+    )
     local_freerdp = freerdp_bin if freerdp_bin is not None else locate_freerdp()
     target_cloud = cloud or get_cloud("usgov")
-    cfg = settings if settings is not None else SessionSettings(scale=scale if scale is not None else DEFAULT_SCALE)
+    cfg = (
+        settings
+        if settings is not None
+        else SessionSettings(scale=scale if scale is not None else DEFAULT_SCALE)
+    )
 
     gateway_parts = ["type:arm", "timeout:180000"]
     if access_token.strip():
@@ -416,12 +430,17 @@ class FreeRdpSessionHandler:
                 helper_path = stage_helper_for_host(bundled_helper)
                 target_rdp = stage_rdp_for_host(rdp_file)
             except OSError as exc:
-                raise SessionError(f"Failed to prepare connection files: {exc}") from exc
+                raise SessionError(
+                    f"Failed to prepare connection files: {exc}"
+                ) from exc
 
         try:
             write_sdl_freerdp_config(settings)
         except OSError as exc:
-            print(f"[rdp-launcher] warning: could not write sdl-freerdp.json: {exc}", file=sys.stderr)
+            print(
+                f"[rdp-launcher] warning: could not write sdl-freerdp.json: {exc}",
+                file=sys.stderr,
+            )
 
         try:
             cmd = build_freerdp_command(

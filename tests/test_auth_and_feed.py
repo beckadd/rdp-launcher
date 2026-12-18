@@ -5,9 +5,16 @@ from __future__ import annotations
 import time
 
 import pytest
-
-from rdp_launcher.auth import AuthError, build_authorize_url, generate_pkce_pair, parse_redirect_code
-from rdp_launcher.avd_feed import parse_feed_discovery_urls, parse_resource_collection_xml
+from rdp_launcher.auth import (
+    AuthError,
+    build_authorize_url,
+    generate_pkce_pair,
+    parse_redirect_code,
+)
+from rdp_launcher.avd_feed import (
+    parse_feed_discovery_urls,
+    parse_resource_collection_xml,
+)
 from rdp_launcher.clouds import get_cloud, guess_cloud_for_upn
 from rdp_launcher.config import (
     AccountProfile,
@@ -44,7 +51,9 @@ def test_pkce_and_authorize_url():
         code_challenge=challenge,
         login_hint="user@example.mil",
     )
-    assert url.startswith("https://login.microsoftonline.us/organizations/oauth2/v2.0/authorize?")
+    assert url.startswith(
+        "https://login.microsoftonline.us/organizations/oauth2/v2.0/authorize?"
+    )
     assert "code_challenge_method=S256" in url
     assert "login_hint=user%40example.mil" in url
 
@@ -65,8 +74,12 @@ def test_parse_redirect_code():
 
 def test_token_bundle_expiry_and_memory_store():
     store = MemoryTokenStore()
-    valid = TokenBundle(access_token="tok1", refresh_token="ref1", expires_at=time.time() + 3600)
-    expired = TokenBundle(access_token="tok2", refresh_token="ref2", expires_at=time.time() - 10)
+    valid = TokenBundle(
+        access_token="tok1", refresh_token="ref1", expires_at=time.time() + 3600
+    )
+    expired = TokenBundle(
+        access_token="tok2", refresh_token="ref2", expires_at=time.time() - 10
+    )
     assert not valid.is_expired()
     assert expired.is_expired()
 
@@ -79,7 +92,9 @@ def test_token_bundle_expiry_and_memory_store():
 
 def test_config_migration_and_account_crud(tmp_path):
     cfg_path = tmp_path / "config.json"
-    cfg_path.write_text('{"accounts": ["legacy@example.mil"], "scale": 150}\n', encoding="utf-8")
+    cfg_path.write_text(
+        '{"accounts": ["legacy@example.mil"], "scale": 150}\n', encoding="utf-8"
+    )
 
     cfg = load_config(cfg_path)
     profiles = get_account_profiles(cfg)
@@ -114,7 +129,9 @@ def test_parse_feed_discovery_xml():
         '<TenantFeedURL WorkspaceName="WS2" FeedURL="/api/arm/feeddiscovery/tenants/2/webfeed?geo=USG" />'
         "</TenantFeedURLs>"
     )
-    urls = parse_feed_discovery_urls(xml, "https://rdweb.wvd.azure.us/api/arm/feeddiscovery")
+    urls = parse_feed_discovery_urls(
+        xml, "https://rdweb.wvd.azure.us/api/arm/feeddiscovery"
+    )
     assert urls == [
         "https://rdweb.wvd.azure.us/api/arm/feeddiscovery/tenants/1/webfeed?geo=USG",
         "https://rdweb.wvd.azure.us/api/arm/feeddiscovery/tenants/2/webfeed?geo=USG",
@@ -127,12 +144,14 @@ def test_parse_resource_collection_xml():
         '<ResourceCollection xmlns="http://schemas.microsoft.com/ts/2007/05/tswf">'
         '<Publisher ID="ws1" Name="Production Workspace"><Resources>'
         '<Resource ID="desk-1" Alias="desk1" Title="Primary Desktop" Type="Desktop">'
-        '<HostingTerminalServers><HostingTerminalServer>'
+        "<HostingTerminalServers><HostingTerminalServer>"
         '<ResourceFile FileExtension=".rdp" URL="/api/arm/v2/rdp/desk-1.rdp" />'
         "</HostingTerminalServer></HostingTerminalServers>"
         "</Resource></Resources></Publisher></ResourceCollection>"
     )
-    items = parse_resource_collection_xml(xml, "https://rdweb.wvd.azure.us/api/arm/feeddiscovery")
+    items = parse_resource_collection_xml(
+        xml, "https://rdweb.wvd.azure.us/api/arm/feeddiscovery"
+    )
     assert len(items) == 1
     assert (items[0].title, items[0].workspace, items[0].rdp_url) == (
         "Primary Desktop",

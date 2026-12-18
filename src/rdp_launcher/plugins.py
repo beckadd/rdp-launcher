@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from importlib.metadata import EntryPoint, entry_points
-from typing import Callable, TypeVar
+from typing import TypeVar
 
 AUTH_GROUP = "rdp_launcher.auth"
 SESSION_GROUP = "rdp_launcher.session"

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 import sys
-from dataclasses import asdict, dataclass
 import time
+from dataclasses import asdict, dataclass
 
 from . import APP_ID
 
@@ -81,8 +81,8 @@ class LibsecretTokenStore(TokenStore):
     def __init__(self) -> None:
         import gi
 
-        gi.require_version("Secret", "1")
-        from gi.repository import Secret
+        gi.require_version("Secret", "1")  # ty: ignore[missing-attribute]
+        from gi.repository import Secret  # ty: ignore[missing-module-member]
 
         self._Secret = Secret
         self._schema = Secret.Schema.new(
@@ -99,7 +99,9 @@ class LibsecretTokenStore(TokenStore):
 
     def load(self, upn: str, cloud: str) -> TokenBundle | None:
         try:
-            raw = self._Secret.password_lookup_sync(self._schema, self._attrs(upn, cloud), None)
+            raw = self._Secret.password_lookup_sync(
+                self._schema, self._attrs(upn, cloud), None
+            )
         except Exception as exc:  # noqa: BLE001
             print(f"[rdp-launcher] keyring lookup failed: {exc}", file=sys.stderr)
             return None
@@ -125,7 +127,9 @@ class LibsecretTokenStore(TokenStore):
     def delete(self, upn: str, cloud: str) -> bool:
         try:
             return bool(
-                self._Secret.password_clear_sync(self._schema, self._attrs(upn, cloud), None)
+                self._Secret.password_clear_sync(
+                    self._schema, self._attrs(upn, cloud), None
+                )
             )
         except Exception as exc:  # noqa: BLE001
             print(f"[rdp-launcher] keyring clear failed: {exc}", file=sys.stderr)
@@ -136,5 +140,8 @@ def create_default_token_store() -> TokenStore:
     try:
         return LibsecretTokenStore()
     except Exception as exc:  # noqa: BLE001
-        print(f"[rdp-launcher] libsecret unavailable, falling back to in-memory tokens: {exc}", file=sys.stderr)
+        print(
+            f"[rdp-launcher] libsecret unavailable, falling back to in-memory tokens: {exc}",
+            file=sys.stderr,
+        )
         return MemoryTokenStore()

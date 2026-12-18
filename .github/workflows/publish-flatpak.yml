@@ -25,7 +25,13 @@ jobs:
       - name: Install PyGObject test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-gi python3-pytest gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-secret-1
+          sudo apt-get install -y blueprint-compiler python3-gi python3-pytest gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-secret-1
+      - name: Compile GTK Blueprints
+        run: |
+          blueprint-compiler batch-compile \
+            packages/rdp-launcher-ui-gtk/src/rdp_launcher_ui_gtk/compiled \
+            packages/rdp-launcher-ui-gtk/src/rdp_launcher_ui_gtk/blueprints \
+            packages/rdp-launcher-ui-gtk/src/rdp_launcher_ui_gtk/blueprints/*.blp
       - name: Run unit tests
         run: pytest -v
 

@@ -1,0 +1,29 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $ConnectionSettingsDialog : Adw.PreferencesDialog {
+  Adw.PreferencesPage adv_page {
+    title: "Advanced";
+    icon-name: "preferences-other-symbolic";
+
+    Adw.PreferencesGroup {
+      title: "Per-Desktop Overrides";
+      description: "Only settings changed here override your Global Preferences.";
+
+      Adw.ActionRow reset_row {
+        title: "Reset to Global Defaults";
+        subtitle: "";
+
+        [suffix]
+        Gtk.Button reset_btn {
+          label: "Reset";
+          valign: center;
+
+          styles [
+            "destructive-action",
+          ]
+        }
+      }
+    }
+  }
+}

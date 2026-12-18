@@ -10,14 +10,17 @@ from pathlib import Path
 
 import gi
 
-gi.require_version("Gtk", "4.0")
-gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
-
-from ..auth import AuthError, AvdAuthProvider
-from ..avd_feed import FeedError, discover_avd_resources, download_resource_rdp
-from ..clouds import get_cloud
-from ..config import (
+gi.require_version("Gtk", "4.0")  # ty: ignore[missing-attribute]
+gi.require_version("Adw", "1")  # ty: ignore[missing-attribute]
+from gi.repository import Adw, Gio, GLib, Gtk  # ty: ignore[missing-module-member]
+from rdp_launcher.auth import AuthError, AvdAuthProvider
+from rdp_launcher.avd_feed import (
+    FeedError,
+    discover_avd_resources,
+    download_resource_rdp,
+)
+from rdp_launcher.clouds import get_cloud
+from rdp_launcher.config import (
     AccountProfile,
     AvdResource,
     get_account_profiles,
@@ -26,30 +29,49 @@ from ..config import (
     save_config,
     upsert_account_profile,
 )
-from ..freerdp import FreeRdpSessionHandler, discover_rdp_files, which_host
-from ..protocols import AuthProvider, SessionError, SessionHandler
-from ..session_settings import (
+from rdp_launcher.freerdp import FreeRdpSessionHandler, discover_rdp_files, which_host
+from rdp_launcher.protocols import AuthProvider, SessionError, SessionHandler
+from rdp_launcher.session_settings import (
     avd_connection_key,
     get_connection_overrides,
     local_connection_key,
     resolve_session_settings,
 )
+
+from . import ui_path
 from .dialogs import AddAccountDialog, ConnectionSettingsDialog, PreferencesDialog
 
 
+@Gtk.Template(filename=ui_path("window.ui"))
 class RdpLauncherWindow(Adw.ApplicationWindow):
+    __gtype_name__ = "RdpLauncherWindow"
+
+    toast_overlay: Adw.ToastOverlay = Gtk.Template.Child()
+    refresh_btn: Gtk.Button = Gtk.Template.Child()
+    open_btn: Gtk.Button = Gtk.Template.Child()
+    account_menu_btn: Gtk.MenuButton = Gtk.Template.Child()
+    account_btn_content: Adw.ButtonContent = Gtk.Template.Child()
+    account_popover: Gtk.Popover = Gtk.Template.Child()
+    prefs_btn: Gtk.Button = Gtk.Template.Child()
+    session_banner: Adw.Banner = Gtk.Template.Child()
+    stack: Gtk.Stack = Gtk.Template.Child()
+    empty_signin_btn: Gtk.Button = Gtk.Template.Child()
+    empty_local_btn: Gtk.Button = Gtk.Template.Child()
+    prefs_page: Adw.PreferencesPage = Gtk.Template.Child()
+    account_status_group: Adw.PreferencesGroup = Gtk.Template.Child()
+    local_group: Adw.PreferencesGroup = Gtk.Template.Child()
+    log_group: Adw.PreferencesGroup = Gtk.Template.Child()
+    status_label: Gtk.Label = Gtk.Template.Child()
+    log_expander: Gtk.Expander = Gtk.Template.Child()
+    log_buffer: Gtk.TextBuffer = Gtk.Template.Child()
+
     def __init__(
         self,
         app: Adw.Application,
         auth: AuthProvider | None = None,
         session: SessionHandler | None = None,
     ) -> None:
-        super().__init__(
-            application=app,
-            title="RDP Launcher",
-            default_width=680,
-            default_height=600,
-        )
+        super().__init__(application=app)
         self.cfg = load_config()
         self.auth: AuthProvider = auth or AvdAuthProvider()
         self.session: SessionHandler = session or FreeRdpSessionHandler()
@@ -57,121 +79,17 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
         self._busy = False
         self._workspace_groups: list[Adw.PreferencesGroup] = []
 
-        self.toast_overlay = Adw.ToastOverlay()
-        toolbar_view = Adw.ToolbarView()
-        toolbar_view.add_top_bar(self._build_header_bar())
-
-        self.session_banner = Adw.Banner(title="", button_label="Disconnect")
+        self.refresh_btn.connect("clicked", self._on_refresh_clicked)
+        self.open_btn.connect("clicked", self._on_add_rdp_clicked)
+        self.prefs_btn.connect("clicked", self._on_preferences_clicked)
         self.session_banner.connect("button-clicked", self._on_disconnect_clicked)
-        toolbar_view.add_top_bar(self.session_banner)
-
-        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
-        self.stack.add_named(self._build_empty_state(), "empty")
-        self.stack.add_named(self._build_main_page(), "main")
-
-        toolbar_view.set_content(self.stack)
-        self.toast_overlay.set_child(toolbar_view)
-        self.set_content(self.toast_overlay)
+        self.empty_signin_btn.connect(
+            "clicked", lambda *_: self._open_add_account_dialog()
+        )
+        self.empty_local_btn.connect("clicked", self._on_add_rdp_clicked)
 
         self._refresh_ui()
         self.connect("close-request", self._on_close_request)
-
-    def _build_header_bar(self) -> Adw.HeaderBar:
-        header = Adw.HeaderBar()
-
-        self.refresh_btn = Gtk.Button(
-            icon_name="view-refresh-symbolic",
-            tooltip_text="Refresh AVD workspaces for current account",
-        )
-        self.refresh_btn.connect("clicked", self._on_refresh_clicked)
-        header.pack_start(self.refresh_btn)
-
-        open_btn = Gtk.Button(
-            icon_name="document-open-symbolic",
-            tooltip_text="Add local .rdpw or .rdp file",
-        )
-        open_btn.connect("clicked", self._on_add_rdp_clicked)
-        header.pack_start(open_btn)
-
-        # Center Account Switcher MenuButton (GNOME HIG pattern).
-        self.account_btn_content = Adw.ButtonContent(
-            icon_name="avatar-default-symbolic",
-            label="Accounts",
-        )
-        self.account_popover = Gtk.Popover()
-        self.account_menu_btn = Gtk.MenuButton(
-            child=self.account_btn_content,
-            popover=self.account_popover,
-            tooltip_text="Switch or manage AVD accounts",
-        )
-        self.account_menu_btn.add_css_class("flat")
-        header.set_title_widget(self.account_menu_btn)
-
-        prefs_btn = Gtk.Button(
-            icon_name="emblem-system-symbolic",
-            tooltip_text="Preferences",
-        )
-        prefs_btn.connect("clicked", self._on_preferences_clicked)
-        header.pack_end(prefs_btn)
-
-        return header
-
-    def _build_empty_state(self) -> Adw.StatusPage:
-        status = Adw.StatusPage(
-            icon_name="computer-symbolic",
-            title="Connect to Azure Virtual Desktop",
-            description="Sign in with an Entra ID account to enumerate your desktops, or open a local .rdpw file.",
-        )
-        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12, halign=Gtk.Align.CENTER)
-
-        signin_btn = Gtk.Button(label="Sign In to AVD")
-        signin_btn.add_css_class("suggested-action")
-        signin_btn.add_css_class("pill")
-        signin_btn.connect("clicked", lambda *_: self._open_add_account_dialog())
-        btn_box.append(signin_btn)
-
-        local_btn = Gtk.Button(label="Open .rdpw File")
-        local_btn.add_css_class("pill")
-        local_btn.connect("clicked", self._on_add_rdp_clicked)
-        btn_box.append(local_btn)
-
-        status.set_child(btn_box)
-        return status
-
-    def _build_main_page(self) -> Gtk.ScrolledWindow:
-        self.prefs_page = Adw.PreferencesPage()
-
-        # Dynamic workspace groups will be inserted before local_group & log_group.
-        self.account_status_group = Adw.PreferencesGroup()
-        self.prefs_page.add(self.account_status_group)
-
-        self.local_group = Adw.PreferencesGroup(title="Local RDP Files")
-        self.prefs_page.add(self.local_group)
-
-        self.log_group = Adw.PreferencesGroup()
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.status_label = Gtk.Label(label="", halign=Gtk.Align.START)
-        self.status_label.add_css_class("dim-label")
-        box.append(self.status_label)
-
-        self.log_buffer = Gtk.TextBuffer()
-        log_view = Gtk.TextView(
-            buffer=self.log_buffer,
-            editable=False,
-            monospace=True,
-            wrap_mode=Gtk.WrapMode.WORD_CHAR,
-        )
-        scrolled = Gtk.ScrolledWindow(min_content_height=140, vexpand=True)
-        scrolled.set_child(log_view)
-        self.log_expander = Gtk.Expander(label="Session Output")
-        self.log_expander.set_child(scrolled)
-        box.append(self.log_expander)
-        self.log_group.add(box)
-        self.prefs_page.add(self.log_group)
-
-        outer = Gtk.ScrolledWindow(vexpand=True, hexpand=True)
-        outer.set_child(self.prefs_page)
-        return outer
 
     def _current_account(self) -> AccountProfile | None:
         profiles = get_account_profiles(self.cfg)
@@ -226,7 +144,9 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
                 if current and prof.upn.lower() == current.upn.lower():
                     inner.append(Gtk.Image.new_from_icon_name("object-select-symbolic"))
                 row_btn.set_child(inner)
-                row_btn.connect("clicked", lambda _b, u=prof.upn: self._select_account(u))
+                row_btn.connect(
+                    "clicked", lambda _b, u=prof.upn: self._select_account(u)
+                )
                 box.append(row_btn)
 
             box.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
@@ -237,7 +157,13 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
         add_box.append(Gtk.Image.new_from_icon_name("list-add-symbolic"))
         add_box.append(Gtk.Label(label="Add Account…", halign=Gtk.Align.START))
         add_btn.set_child(add_box)
-        add_btn.connect("clicked", lambda *_: (self.account_popover.popdown(), self._open_add_account_dialog()))
+        add_btn.connect(
+            "clicked",
+            lambda *_: (
+                self.account_popover.popdown(),
+                self._open_add_account_dialog(),
+            ),
+        )
         box.append(add_btn)
 
         if current is not None:
@@ -245,9 +171,17 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
             signout_btn.add_css_class("flat")
             signout_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
             signout_box.append(Gtk.Image.new_from_icon_name("user-trash-symbolic"))
-            signout_box.append(Gtk.Label(label="Remove Current Account", halign=Gtk.Align.START))
+            signout_box.append(
+                Gtk.Label(label="Remove Current Account", halign=Gtk.Align.START)
+            )
             signout_btn.set_child(signout_box)
-            signout_btn.connect("clicked", lambda *_: (self.account_popover.popdown(), self._remove_current_account()))
+            signout_btn.connect(
+                "clicked",
+                lambda *_: (
+                    self.account_popover.popdown(),
+                    self._remove_current_account(),
+                ),
+            )
             box.append(signout_btn)
 
         self.account_popover.set_child(box)
@@ -271,7 +205,9 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
 
         self.account_btn_content.set_label(current.upn if current else "Sign In to AVD")
         self._rebuild_account_popover()
-        self.refresh_btn.set_sensitive(current is not None and not self._busy and not running)
+        self.refresh_btn.set_sensitive(
+            current is not None and not self._busy and not running
+        )
         self.session_banner.set_revealed(running)
 
         if current is None and not local_files:
@@ -295,7 +231,9 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
 
             if not has_token or not current.resources:
                 action_row = Adw.ActionRow(
-                    title="Sign in to enumerate AVD desktops" if not has_token else "No AVD desktops discovered yet",
+                    title="Sign in to enumerate AVD desktops"
+                    if not has_token
+                    else "No AVD desktops discovered yet",
                     subtitle="Authenticates via your browser and stores the token in the OS keyring."
                     if not has_token
                     else "Click Refresh to query your AVD workspaces.",
@@ -308,7 +246,9 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
                 btn.set_sensitive(not self._busy and not running)
                 btn.connect(
                     "clicked",
-                    lambda *_, p=current, need_login=not has_token: self._start_account_sync(p, force_login=need_login),
+                    lambda *_, p=current, need_login=not has_token: (
+                        self._start_account_sync(p, force_login=need_login)
+                    ),
                 )
                 action_row.add_suffix(btn)
                 self._add_tracked_row(self.account_status_group, action_row)
@@ -321,10 +261,18 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
             for workspace_name, items in grouped.items():
                 grp = Adw.PreferencesGroup(title=workspace_name)
                 for res in items:
-                    icon = "computer-symbolic" if res.resource_type.lower() == "desktop" else "application-x-executable-symbolic"
+                    icon = (
+                        "computer-symbolic"
+                        if res.resource_type.lower() == "desktop"
+                        else "application-x-executable-symbolic"
+                    )
                     conn_key = avd_connection_key(current.upn, res.resource_id)
                     has_overrides = bool(get_connection_overrides(self.cfg, conn_key))
-                    subtitle = f"{res.resource_type} • Custom settings" if has_overrides else res.resource_type
+                    subtitle = (
+                        f"{res.resource_type} • Custom settings"
+                        if has_overrides
+                        else res.resource_type
+                    )
                     row = Adw.ActionRow(
                         title=res.title,
                         subtitle=subtitle,
@@ -339,13 +287,21 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
                     settings_btn.add_css_class("flat")
                     settings_btn.connect(
                         "clicked",
-                        lambda _b, t=res.title, k=conn_key: self._open_connection_settings(t, k),
+                        lambda _b, t=res.title, k=conn_key: (
+                            self._open_connection_settings(t, k)
+                        ),
                     )
                     connect_btn = Gtk.Button(label="Connect", valign=Gtk.Align.CENTER)
                     connect_btn.add_css_class("suggested-action")
                     connect_btn.set_sensitive(not running and not self._busy)
-                    connect_btn.connect("clicked", lambda _b, p=current, r=res: self._connect_avd_resource(p, r))
-                    row.connect("activated", lambda _r, p=current, r=res: self._connect_avd_resource(p, r))
+                    connect_btn.connect(
+                        "clicked",
+                        lambda _b, p=current, r=res: self._connect_avd_resource(p, r),
+                    )
+                    row.connect(
+                        "activated",
+                        lambda _r, p=current, r=res: self._connect_avd_resource(p, r),
+                    )
                     row.add_suffix(settings_btn)
                     row.add_suffix(connect_btn)
                     grp.add(row)
@@ -361,13 +317,17 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
             for display_name, path in local_files:
                 conn_key = local_connection_key(path)
                 has_overrides = bool(get_connection_overrides(self.cfg, conn_key))
-                subtitle = f"{path.name} • Custom settings" if has_overrides else path.name
+                subtitle = (
+                    f"{path.name} • Custom settings" if has_overrides else path.name
+                )
                 row = Adw.ActionRow(
                     title=display_name,
                     subtitle=subtitle,
                     activatable=not running and not self._busy and current is not None,
                 )
-                row.add_prefix(Gtk.Image.new_from_icon_name("document-properties-symbolic"))
+                row.add_prefix(
+                    Gtk.Image.new_from_icon_name("document-properties-symbolic")
+                )
                 settings_btn = Gtk.Button(
                     icon_name="emblem-system-symbolic",
                     valign=Gtk.Align.CENTER,
@@ -376,13 +336,23 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
                 settings_btn.add_css_class("flat")
                 settings_btn.connect(
                     "clicked",
-                    lambda _b, t=display_name, k=conn_key: self._open_connection_settings(t, k),
+                    lambda _b, t=display_name, k=conn_key: (
+                        self._open_connection_settings(t, k)
+                    ),
                 )
                 connect_btn = Gtk.Button(label="Connect", valign=Gtk.Align.CENTER)
                 connect_btn.add_css_class("suggested-action")
-                connect_btn.set_sensitive(not running and not self._busy and current is not None)
-                connect_btn.connect("clicked", lambda _b, n=display_name, p=path: self._connect_local_rdp(n, p))
-                row.connect("activated", lambda _r, n=display_name, p=path: self._connect_local_rdp(n, p))
+                connect_btn.set_sensitive(
+                    not running and not self._busy and current is not None
+                )
+                connect_btn.connect(
+                    "clicked",
+                    lambda _b, n=display_name, p=path: self._connect_local_rdp(n, p),
+                )
+                row.connect(
+                    "activated",
+                    lambda _r, n=display_name, p=path: self._connect_local_rdp(n, p),
+                )
 
                 remove_btn = Gtk.Button(
                     icon_name="user-trash-symbolic",
@@ -390,7 +360,9 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
                     tooltip_text="Remove local file",
                 )
                 remove_btn.add_css_class("flat")
-                remove_btn.connect("clicked", lambda _b, p=path: self._remove_local_rdp(p))
+                remove_btn.connect(
+                    "clicked", lambda _b, p=path: self._remove_local_rdp(p)
+                )
 
                 row.add_suffix(settings_btn)
                 row.add_suffix(connect_btn)
@@ -443,7 +415,13 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
         if current is not None:
             self._start_account_sync(current, force_login=False)
 
-    def _ensure_token(self, profile: AccountProfile, cloud, browser_cmd: str, force_login: bool = False):
+    def _ensure_token(
+        self,
+        profile: AccountProfile,
+        cloud,
+        browser_cmd: str,
+        force_login: bool = False,
+    ):
         bundle = None if force_login else self.auth.get_valid_token(profile.upn, cloud)
         if bundle is None:
             bundle = self.auth.authenticate(profile.upn, cloud, browser_cmd=browser_cmd)
@@ -454,7 +432,9 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
             return
         self._busy = True
         self.status_label.set_label(
-            f"Signing in as {profile.upn}…" if force_login else f"Refreshing AVD workspaces for {profile.upn}…"
+            f"Signing in as {profile.upn}…"
+            if force_login
+            else f"Refreshing AVD workspaces for {profile.upn}…"
         )
         self._refresh_ui()
         browser_cmd = self._resolved_browser_cmd()
@@ -462,7 +442,9 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
         def worker() -> None:
             cloud = get_cloud(profile.cloud)
             try:
-                bundle = self._ensure_token(profile, cloud, browser_cmd, force_login=force_login)
+                bundle = self._ensure_token(
+                    profile, cloud, browser_cmd, force_login=force_login
+                )
                 resources = discover_avd_resources(cloud, bundle.access_token)
             except (AuthError, FeedError) as exc:
                 GLib.idle_add(self._on_sync_finished, profile, None, str(exc))
@@ -485,7 +467,9 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
             profile.resources = resources
             upsert_account_profile(self.cfg, profile)
             self._persist()
-            self.status_label.set_label(f"Discovered {len(resources)} AVD resource(s) for {profile.upn}.")
+            self.status_label.set_label(
+                f"Discovered {len(resources)} AVD resource(s) for {profile.upn}."
+            )
             self._toast(f"Loaded {len(resources)} AVD resource(s)")
         self._refresh_ui()
         return False
@@ -524,7 +508,9 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
     def _remove_local_rdp(self, path: Path) -> None:
         target = str(path.resolve())
         self.cfg["extra_rdp_files"] = [
-            p for p in self.cfg.get("extra_rdp_files") or [] if str(Path(p).expanduser().resolve()) != target
+            p
+            for p in self.cfg.get("extra_rdp_files") or []
+            if str(Path(p).expanduser().resolve()) != target
         ]
         self._persist()
         self._refresh_ui()
@@ -541,7 +527,9 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
                 self._toast(f"Invalid browser command: {exc}")
                 return False, ""
             if not parts or not which_host(parts[0]):
-                self._toast(f"Browser executable not found: {parts[0] if parts else ''}")
+                self._toast(
+                    f"Browser executable not found: {parts[0] if parts else ''}"
+                )
                 return False, ""
         return True, browser_cmd
 
@@ -558,7 +546,9 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
         )
         dlg.present(self)
 
-    def _connect_avd_resource(self, profile: AccountProfile, resource: AvdResource) -> None:
+    def _connect_avd_resource(
+        self, profile: AccountProfile, resource: AvdResource
+    ) -> None:
         if self._busy or (self.proc is not None and self.proc.poll() is None):
             return
         ok, browser_cmd = self._validate_browser_cmd()
@@ -573,7 +563,9 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
             cloud = get_cloud(profile.cloud)
             try:
                 bundle = self._ensure_token(profile, cloud, browser_cmd)
-                rdp_path = download_resource_rdp(profile.upn, resource, bundle.access_token)
+                rdp_path = download_resource_rdp(
+                    profile.upn, resource, bundle.access_token
+                )
             except (AuthError, FeedError, OSError) as exc:
                 GLib.idle_add(self._on_prepare_failed, str(exc))
                 return
@@ -653,7 +645,9 @@ class RdpLauncherWindow(Adw.ApplicationWindow):
         self.session_banner.set_title(f"Active session: {rdp_name} ({profile.upn})")
 
         self._refresh_ui()
-        threading.Thread(target=self._watch_process, args=(self.proc, rdp_name), daemon=True).start()
+        threading.Thread(
+            target=self._watch_process, args=(self.proc, rdp_name), daemon=True
+        ).start()
         return False
 
     def _append_log(self, text: str) -> bool:

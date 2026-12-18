@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import gi
 
-gi.require_version("Gtk", "4.0")
-gi.require_version("Adw", "1")
-from gi.repository import Adw  # noqa: E402
+gi.require_version("Gtk", "4.0")  # ty: ignore[missing-attribute]
+gi.require_version("Adw", "1")  # ty: ignore[missing-attribute]
+from gi.repository import Adw  # ty: ignore[missing-module-member]
+from rdp_launcher import APP_ID
+from rdp_launcher.protocols import AuthProvider, SessionHandler
 
-from .. import APP_ID
-from ..protocols import AuthProvider, SessionHandler
 from .window import RdpLauncherWindow
 
 

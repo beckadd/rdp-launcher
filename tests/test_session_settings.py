@@ -32,13 +32,21 @@ def test_from_dict_normalizes_and_ignores_unknown():
             "unknown_field": "ignored",
         }
     )
-    assert (s.scale, s.fullscreen, s.monitors, s.clipboard_mode) == (150, True, [0, 2], "all")
+    assert (s.scale, s.fullscreen, s.monitors, s.clipboard_mode) == (
+        150,
+        True,
+        [0, 2],
+        "all",
+    )
     assert s.usb_devices == ["046d:c52b", "054c:0268"]
     assert s.shared_folders == [{"name": "Work", "path": "/tmp/work"}]
 
 
 def test_sparse_override_resolution_and_cleanup():
-    cfg = {"session_defaults": {"scale": 150, "multimon": False, "printers": True}, "connection_overrides": {}}
+    cfg = {
+        "session_defaults": {"scale": 150, "multimon": False, "printers": True},
+        "connection_overrides": {},
+    }
     key = session_settings.avd_connection_key("User@Example.MIL", "res-1")
     assert key == "avd:user@example.mil:res-1"
 

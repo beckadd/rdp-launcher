@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rdp-launcher-ui-gtk"
+version = "1.1.0a0"
+description = "GTK4 / Libadwaita UI frontend plugin for RDP Launcher"
+license = "MIT"
+requires-python = ">=3.11"
+authors = [{ name = "Beck Addison" }]
+dependencies = [
+    "rdp-launcher",
+    "PyGObject>=3.46",
+]
+
+[project.entry-points."rdp_launcher.ui"]
+gtk = "rdp_launcher_ui_gtk.app:GtkUiFrontend"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"rdp_launcher_ui_gtk" = ["compiled/*.ui"]

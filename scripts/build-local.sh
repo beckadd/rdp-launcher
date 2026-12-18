@@ -12,9 +12,18 @@ rm -rf "$BUILD_DIR" "$REPO_DIR" "$BUNDLE"
 
 flatpak build-init "$BUILD_DIR" "$APP_ID" org.gnome.Platform org.gnome.Platform 50
 
-# Install the Python package (including dist-info entry points) into /app/lib/rdp-launcher.
+# Recompile GTK Blueprints if blueprint-compiler is available on the host.
+UI_PKG_DIR="$ROOT_DIR/packages/rdp-launcher-ui-gtk/src/rdp_launcher_ui_gtk"
+if command -v blueprint-compiler >/dev/null 2>&1; then
+  blueprint-compiler batch-compile \
+    "$UI_PKG_DIR/compiled" \
+    "$UI_PKG_DIR/blueprints" \
+    "$UI_PKG_DIR/blueprints"/*.blp
+fi
+
+# Install both core and GTK UI workspace packages (with dist-info entry points).
 mkdir -p "$BUILD_DIR/files/lib/rdp-launcher" "$BUILD_DIR/files/bin"
-pip3 install --no-deps --no-build-isolation --target="$BUILD_DIR/files/lib/rdp-launcher" "$ROOT_DIR"
+pip3 install --no-deps --no-build-isolation --target="$BUILD_DIR/files/lib/rdp-launcher" "$ROOT_DIR" "$ROOT_DIR/packages/rdp-launcher-ui-gtk"
 
 cat > "$BUILD_DIR/files/bin/rdp-launcher" <<'EOF'
 #!/usr/bin/python3

@@ -17,3 +17,5 @@ build-dir/
 repo/
 oci-bundle-dir/
 *.flatpak
+
+*.ui

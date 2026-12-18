@@ -37,7 +37,12 @@ def test_list_usb_devices_from_sysfs(tmp_path):
     for name, files in {
         "usb1": {"idVendor": "1d6b", "idProduct": "0002", "product": "xHCI Hub"},
         "1-3:1.0": {"idVendor": "046d", "idProduct": "c52b"},
-        "1-3": {"idVendor": "046d", "idProduct": "c52b", "manufacturer": "Logitech", "product": "USB Receiver"},
+        "1-3": {
+            "idVendor": "046d",
+            "idProduct": "c52b",
+            "manufacturer": "Logitech",
+            "product": "USB Receiver",
+        },
         "2-1": {"idVendor": "1050", "idProduct": "0407", "product": "YubiKey"},
     }.items():
         (tmp_path / name).mkdir()

@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .clouds import guess_cloud_for_upn
-from .session_settings import DEFAULT_SCALE, SessionSettings
+from .session_settings import SessionSettings
 
 
 def default_config_path() -> Path:
@@ -22,8 +22,7 @@ def default_config_path() -> Path:
 
 def default_cache_dir() -> Path:
     return (
-        Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
-        / "rdp-launcher"
+        Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "rdp-launcher"
     )
 
 
@@ -95,7 +94,9 @@ def load_config(path: Path | None = None) -> dict:
     legacy_scale = defaults.pop("scale", None)
     if "scale" not in raw_session_defaults and legacy_scale is not None:
         raw_session_defaults["scale"] = legacy_scale
-    defaults["session_defaults"] = SessionSettings.from_dict(raw_session_defaults).to_dict()
+    defaults["session_defaults"] = SessionSettings.from_dict(
+        raw_session_defaults
+    ).to_dict()
 
     if not isinstance(defaults.get("connection_overrides"), dict):
         defaults["connection_overrides"] = {}
@@ -108,7 +109,9 @@ def load_config(path: Path | None = None) -> dict:
             upn = entry.strip()
             if upn.lower() not in seen:
                 seen.add(upn.lower())
-                normalized.append(AccountProfile(upn=upn, cloud=guess_cloud_for_upn(upn)).to_dict())
+                normalized.append(
+                    AccountProfile(upn=upn, cloud=guess_cloud_for_upn(upn)).to_dict()
+                )
         elif isinstance(entry, dict) and str(entry.get("upn", "")).strip():
             profile = AccountProfile.from_dict(entry)
             if profile.upn.lower() not in seen:
@@ -125,7 +128,9 @@ def save_config(cfg: dict, path: Path | None = None) -> None:
     cfg_path = path or default_config_path()
     cfg_path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(cfg, indent=2) + "\n"
-    fd, tmp_name = tempfile.mkstemp(dir=cfg_path.parent, prefix=".config.", suffix=".tmp")
+    fd, tmp_name = tempfile.mkstemp(
+        dir=cfg_path.parent, prefix=".config.", suffix=".tmp"
+    )
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(payload)
@@ -153,7 +158,8 @@ def upsert_account_profile(cfg: dict, profile: AccountProfile) -> None:
 
 def remove_account_profile(cfg: dict, upn: str) -> None:
     cfg["accounts"] = [
-        item for item in cfg.get("accounts") or []
+        item
+        for item in cfg.get("accounts") or []
         if str(item.get("upn", "")).lower() != upn.lower()
     ]
     if str(cfg.get("selected_account", "")).lower() == upn.lower():

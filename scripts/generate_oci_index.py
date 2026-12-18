@@ -71,10 +71,14 @@ def main() -> int:
     parser.add_argument("--oci-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--registry", default="https://ghcr.io")
-    parser.add_argument("--repo-name", required=True, help="Lowercase owner/repo on GHCR")
+    parser.add_argument(
+        "--repo-name", required=True, help="Lowercase owner/repo on GHCR"
+    )
     parser.add_argument("--tag", default="stable")
     parser.add_argument("--digest", default="", help="Pushed manifest digest on GHCR")
-    parser.add_argument("--pages-url", required=True, help="Public GitHub Pages base URL")
+    parser.add_argument(
+        "--pages-url", required=True, help="Public GitHub Pages base URL"
+    )
     parser.add_argument("--app-id", default="io.github.beckadd.RdpLauncher")
     args = parser.parse_args()
 

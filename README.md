@@ -22,10 +22,23 @@ To update later:
 flatpak update --user io.github.beckadd.RdpLauncher
 ```
 
+## Native Qt6 / QML Install
+
+The Flatpak ships the GTK4 / Libadwaita frontend (`rdp-launcher-ui-gtk`). To run the Qt6 / QML frontend natively (requires `sdl-freerdp` and `PySide6`):
+
+```bash
+pip install . ./packages/rdp-launcher-ui-qt
+rdp-launcher --ui qt
+```
+
 ## Development
 
 ```bash
-PYTHONPATH=src python3 -m rdp_launcher
+# GTK4 / Libadwaita frontend (default)
+PYTHONPATH=src:packages/rdp-launcher-ui-gtk/src python3 -m rdp_launcher
+
+# Qt6 / QML frontend
+PYTHONPATH=src:packages/rdp-launcher-ui-qt/src python3 -m rdp_launcher --ui qt
 ```
 
 Run unit tests:
@@ -38,7 +51,7 @@ pytest -v
 
 Pushes to `main` run tests and build CI artifacts without publishing a Flatpak update. To publish a new release to GHCR, GitHub Pages, and GitHub Releases:
 
-1. Bump the version in `pyproject.toml`, `src/rdp_launcher/__init__.py`, and `data/io.github.beckadd.RdpLauncher.metainfo.xml`.
+1. Bump the version in `pyproject.toml`, `packages/*/pyproject.toml`, `src/rdp_launcher/__init__.py`, and `data/io.github.beckadd.RdpLauncher.metainfo.xml`.
 2. Tag and push:
 
 ```bash

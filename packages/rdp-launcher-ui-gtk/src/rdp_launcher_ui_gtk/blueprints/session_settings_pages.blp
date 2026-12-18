@@ -1,0 +1,176 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.PreferencesPage display_page {
+  title: "Display";
+  icon-name: "video-display-symbolic";
+
+  Adw.PreferencesGroup {
+    title: "Screen & Resolution";
+
+    Adw.SpinRow scale_row {
+      title: "Display Scale (%)";
+      subtitle: "Desktop scaling factor passed to FreeRDP (/scale-desktop).";
+
+      adjustment: Gtk.Adjustment {
+        value: 175;
+        lower: 100;
+        upper: 300;
+        step-increment: 25;
+        page-increment: 25;
+      };
+    }
+
+    Adw.SwitchRow fullscreen_row {
+      title: "Fullscreen";
+      subtitle: "Launch the session in fullscreen mode (/f).";
+    }
+
+    Adw.SwitchRow multimon_row {
+      title: "Multi-Monitor";
+      subtitle: "Span the remote desktop across multiple monitors (/multimon:on).";
+    }0
+
+    Adw.SwitchRow dynamic_res_row {
+      title: "Dynamic Resolution";
+      subtitle: "Resize remote desktop automatically when resizing the window (+dynamic-resolution).";
+    }
+  }
+
+  Adw.PreferencesGroup monitors_group {
+    title: "Monitors";
+    description: "Select specific monitors to use when Fullscreen or Multi-Monitor is enabled. Leave all unchecked to use FreeRDP's default.";
+
+    [header-suffix]
+    Gtk.Button refresh_monitors_btn {
+      icon-name: "view-refresh-symbolic";
+      valign: center;
+      tooltip-text: "Refresh detected monitors";
+
+      styles [
+        "flat",
+      ]
+    }
+  }
+}
+
+Adw.PreferencesPage input_page {
+  title: "Input & Clipboard";
+  icon-name: "input-keyboard-symbolic";
+
+  Adw.PreferencesGroup {
+    title: "Keyboard & Mouse";
+
+    Adw.SwitchRow grab_kbd_row {
+      title: "Grab Keyboard";
+      subtitle: "Forward system shortcuts (Alt+Tab, Meta, Alt+F3) to the remote host instead of KDE.";
+    }
+
+    Adw.SwitchRow grab_mouse_row {
+      title: "Grab Mouse";
+      subtitle: "Capture pointer inside the RDP window (+grab-mouse).";
+    }
+
+    Adw.SwitchRow local_scroll_row {
+      title: "Use Local Mouse Scroll Direction";
+      subtitle: "Keep your local desktop's natural/traditional scroll direction in sdl-freerdp.";
+    }
+
+    Adw.SwitchRow sdl_hotkeys_row {
+      title: "Enable FreeRDP Client Hotkeys";
+      subtitle: "Keep off so combinations like RShift+I type normally instead of opening overlays.";
+    }
+
+    Adw.EntryRow sdl_hotkey_mod_row {
+      title: "Hotkey Modifier(s) (comma-separated SDL_Keymod)";
+    }
+  }
+
+  Adw.PreferencesGroup {
+    title: "Clipboard";
+
+    Adw.ComboRow clipboard_row {
+      title: "Clipboard Sharing";
+      subtitle: "Control copy/paste direction between local and remote desktops.";
+
+      model: Gtk.StringList {
+        strings [
+          "Bidirectional (All)",
+          "Local → Remote Only",
+          "Remote → Local Only",
+          "Disabled",
+        ]
+      };
+    }
+  }
+}
+
+Adw.PreferencesPage devices_page {
+  title: "Devices & Drives";
+  icon-name: "drive-removable-media-symbolic";
+
+  Adw.PreferencesGroup {
+    title: "Peripherals";
+
+    Adw.SwitchRow smartcard_row {
+      title: "Smartcard / CAC";
+      subtitle: "Redirect PC/SC smartcard readers (/smartcard).";
+    }
+
+    Adw.SwitchRow audio_row {
+      title: "Audio Playback";
+      subtitle: "Redirect remote audio to PulseAudio/PipeWire (/sound:sys:pulse).";
+    }
+
+    Adw.SwitchRow mic_row {
+      title: "Microphone";
+      subtitle: "Redirect local microphone input (/microphone:sys:pulse).";
+    }
+
+    Adw.SwitchRow webcam_row {
+      title: "Webcam";
+      subtitle: "Redirect V4L2 webcams (/dvc:rdpecam,sys:v4l).";
+    }
+
+    Adw.SwitchRow printers_row {
+      title: "Printers";
+      subtitle: "Redirect local CUPS printers (/printer).";
+    }
+  }
+
+  Adw.PreferencesGroup folders_group {
+    title: "Shared Folders";
+    description: "Folders selected here are shared as network drives (/drive) with read-write access via the desktop portal.";
+
+    [header-suffix]
+    Gtk.Button add_folder_btn {
+      label: "Add Folder…";
+      valign: center;
+    }
+  }
+
+  Adw.PreferencesGroup usb_group {
+    title: "USB Device Passthrough (urbdrc)";
+    description: "Pass specific USB devices into the remote session (/usb:id:VID:PID).";
+
+    [header-suffix]
+    Gtk.Button refresh_usb_btn {
+      icon-name: "view-refresh-symbolic";
+      valign: center;
+      tooltip-text: "Refresh connected USB devices";
+
+      styles [
+        "flat",
+      ]
+    }
+  }
+}
+
+Adw.PreferencesGroup advanced_group {
+  title: "Advanced FreeRDP Arguments";
+  description: "Optional extra command-line flags appended to sdl-freerdp (shell-quoted).";
+
+  Adw.EntryRow extra_args_row {
+    title: "Extra Arguments";
+  }
+}

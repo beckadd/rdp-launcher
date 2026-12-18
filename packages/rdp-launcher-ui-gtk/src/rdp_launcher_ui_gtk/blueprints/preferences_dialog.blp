@@ -1,0 +1,35 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PreferencesDialog : Adw.PreferencesDialog {
+  title: "Preferences";
+
+  Adw.PreferencesPage general_page {
+    title: "General";
+    icon-name: "preferences-system-symbolic";
+
+    Adw.PreferencesGroup {
+      title: "AAD Authentication";
+      description: "Choose which browser handles Entra ID sign-in redirects.";
+
+      Adw.ComboRow browser_row {
+        title: "Auth Browser";
+      }
+
+      Adw.EntryRow custom_browser_row {
+        title: "Browser Executable";
+
+        [suffix]
+        Gtk.Button browse_browser_btn {
+          icon-name: "folder-open-symbolic";
+          valign: center;
+          tooltip-text: "Browse for browser executable";
+
+          styles [
+            "flat",
+          ]
+        }
+      }
+    }
+  }
+}

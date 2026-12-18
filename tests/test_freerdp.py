@@ -9,17 +9,21 @@ import threading
 from pathlib import Path
 
 import pytest
-
 from rdp_launcher import aad_helper, freerdp
 from rdp_launcher.clouds import get_cloud
 from rdp_launcher.session_settings import SessionSettings
 
 
 def test_discover_rdp_files(tmp_path):
-    (tmp_path / "work.rdpw").write_text("remotedesktopname:s:Work Desktop\n", encoding="utf-8")
+    (tmp_path / "work.rdpw").write_text(
+        "remotedesktopname:s:Work Desktop\n", encoding="utf-8"
+    )
     (tmp_path / "dev.rdp").write_text("full address:s:example.com\n", encoding="utf-8")
     (tmp_path / "ignored.txt").write_text("ignore\n", encoding="utf-8")
-    assert [name for name, _ in freerdp.discover_rdp_files(tmp_path)] == ["dev", "Work Desktop"]
+    assert [name for name, _ in freerdp.discover_rdp_files(tmp_path)] == [
+        "dev",
+        "Work Desktop",
+    ]
 
 
 def test_build_command_bundled_and_redaction():
@@ -99,7 +103,13 @@ def test_build_command_with_full_session_settings():
         "+compression",
     ):
         assert expected in cmd
-    for omitted in ("+dynamic-resolution", "/smartcard", "/sound:sys:pulse", "/microphone:sys:pulse", "/dvc:rdpecam,sys:v4l"):
+    for omitted in (
+        "+dynamic-resolution",
+        "/smartcard",
+        "/sound:sys:pulse",
+        "/microphone:sys:pulse",
+        "/dvc:rdpecam,sys:v4l",
+    ):
         assert omitted not in cmd
 
 
@@ -144,7 +154,9 @@ def test_build_command_sanitizes_folder_name_and_rejects_comma_path():
     cmd = freerdp.build_freerdp_command(
         rdp_file=Path("/tmp/Desktop.rdpw"),
         account="user@example.mil",
-        settings=SessionSettings(shared_folders=[{"name": "Reports, Q4", "path": "/tmp/reports"}]),
+        settings=SessionSettings(
+            shared_folders=[{"name": "Reports, Q4", "path": "/tmp/reports"}]
+        ),
         helper_path=Path("/app/bin/freerdp-xdg-aad-helper"),
         in_flatpak=True,
         freerdp_bin="/app/bin/sdl-freerdp",
@@ -155,7 +167,9 @@ def test_build_command_sanitizes_folder_name_and_rejects_comma_path():
         freerdp.build_freerdp_command(
             rdp_file=Path("/tmp/Desktop.rdpw"),
             account="user@example.mil",
-            settings=SessionSettings(shared_folders=[{"name": "Bad", "path": "/tmp/a,b"}]),
+            settings=SessionSettings(
+                shared_folders=[{"name": "Bad", "path": "/tmp/a,b"}]
+            ),
             helper_path=Path("/app/bin/freerdp-xdg-aad-helper"),
             in_flatpak=True,
             freerdp_bin="/app/bin/sdl-freerdp",
@@ -165,7 +179,9 @@ def test_build_command_sanitizes_folder_name_and_rejects_comma_path():
 def test_sdl_freerdp_config_write_and_preserve(tmp_path):
     target = tmp_path / "freerdp" / "sdl-freerdp.json"
     target.parent.mkdir(parents=True)
-    target.write_text(json.dumps({"SDL_Fullscreen": "SDL_SCANCODE_F11"}), encoding="utf-8")
+    target.write_text(
+        json.dumps({"SDL_Fullscreen": "SDL_SCANCODE_F11"}), encoding="utf-8"
+    )
 
     freerdp.write_sdl_freerdp_config(SessionSettings(), config_dir=tmp_path)
     data = json.loads(target.read_text())
@@ -174,7 +190,11 @@ def test_sdl_freerdp_config_write_and_preserve(tmp_path):
     assert data["SDL_Fullscreen"] == "SDL_SCANCODE_F11"
 
     freerdp.write_sdl_freerdp_config(
-        SessionSettings(sdl_hotkeys_enabled=True, sdl_hotkey_mod="KMOD_RCTRL, KMOD_RALT", local_scroll_direction=True),
+        SessionSettings(
+            sdl_hotkeys_enabled=True,
+            sdl_hotkey_mod="KMOD_RCTRL, KMOD_RALT",
+            local_scroll_direction=True,
+        ),
         config_dir=tmp_path,
     )
     data2 = json.loads(target.read_text())
@@ -199,7 +219,9 @@ def test_handle_aad_redirect_forwards_to_socket(tmp_path):
 
     t = threading.Thread(target=accept_once, daemon=True)
     t.start()
-    url = "ms-appx-web://Microsoft.AAD.BrokerPlugin/cid?code=xyz&state=abc123def456.orig"
+    url = (
+        "ms-appx-web://Microsoft.AAD.BrokerPlugin/cid?code=xyz&state=abc123def456.orig"
+    )
     assert freerdp.handle_aad_redirect(url, socket_dir=tmp_path) == 0
     t.join(timeout=2)
     assert received == [url]
@@ -220,7 +242,9 @@ def test_stage_rdp_for_host(tmp_path, monkeypatch):
 
 
 def test_aad_helper_browser_commands():
-    assert aad_helper.build_browser_command("https://example.com/auth", browser_env="", in_flatpak=False) == [
+    assert aad_helper.build_browser_command(
+        "https://example.com/auth", browser_env="", in_flatpak=False
+    ) == [
         "xdg-open",
         "https://example.com/auth",
     ]
@@ -228,24 +252,37 @@ def test_aad_helper_browser_commands():
         "https://example.com/auth",
         browser_env="/usr/bin/google-chrome",
         in_flatpak=True,
-        which_fn=lambda name: "/usr/bin/flatpak-spawn" if name == "flatpak-spawn" else None,
+        which_fn=lambda name: (
+            "/usr/bin/flatpak-spawn" if name == "flatpak-spawn" else None
+        ),
     )
-    assert cmd == ["flatpak-spawn", "--host", "/usr/bin/google-chrome", "https://example.com/auth"]
+    assert cmd == [
+        "flatpak-spawn",
+        "--host",
+        "/usr/bin/google-chrome",
+        "https://example.com/auth",
+    ]
 
 
 def test_aad_helper_state_roundtrip_and_handle_parsing():
-    url_with_state = "https://login.microsoftonline.us/auth?client_id=1&state=orig_state"
+    url_with_state = (
+        "https://login.microsoftonline.us/auth?client_id=1&state=orig_state"
+    )
     rewritten, had_state = aad_helper.rewrite_state(url_with_state, "abc123")
     assert had_state is True
     assert "state=abc123.orig_state" in rewritten
-    restored = aad_helper.restore_state("ms-appx-web://host/id?code=ok&state=abc123.orig_state", "abc123", True)
+    restored = aad_helper.restore_state(
+        "ms-appx-web://host/id?code=ok&state=abc123.orig_state", "abc123", True
+    )
     assert "state=orig_state" in restored
 
     url_no_state = "https://login.microsoftonline.us/auth?client_id=1"
     rewritten2, had_state2 = aad_helper.rewrite_state(url_no_state, "abc123")
     assert had_state2 is False
     assert "state=abc123" in rewritten2
-    restored2 = aad_helper.restore_state("ms-appx-web://host/id?code=ok&state=abc123", "abc123", False)
+    restored2 = aad_helper.restore_state(
+        "ms-appx-web://host/id?code=ok&state=abc123", "abc123", False
+    )
     assert "state=" not in restored2
 
     assert aad_helper.import_handle("P1a") == 26

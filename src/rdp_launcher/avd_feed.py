@@ -42,7 +42,9 @@ def _http_get_text(url: str, access_token: str, accept: str) -> tuple[str, str]:
             return resp.read().decode("utf-8-sig", errors="replace"), content_type
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")[:300]
-        raise FeedError(f"AVD feed request failed (HTTP {exc.code}): {body or exc.reason}") from exc
+        raise FeedError(
+            f"AVD feed request failed (HTTP {exc.code}): {body or exc.reason}"
+        ) from exc
     except OSError as exc:
         raise FeedError(f"AVD feed request failed: {exc}") from exc
 
@@ -53,13 +55,17 @@ def parse_feed_discovery_urls(payload: str, base_url: str) -> list[str]:
     if not text:
         return []
 
-    if text.startswith("{") or text.startswith("["):
+    if text.startswith(("{", "[")):
         try:
             data = json.loads(text)
         except ValueError:
             return []
         urls: list[str] = []
-        items = data if isinstance(data, list) else data.get("feeds") or data.get("workspaces") or []
+        items = (
+            data
+            if isinstance(data, list)
+            else data.get("feeds") or data.get("workspaces") or []
+        )
         for item in items:
             if isinstance(item, str) and item.startswith("http"):
                 urls.append(item)

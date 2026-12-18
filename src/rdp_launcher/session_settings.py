@@ -107,7 +107,9 @@ class SessionSettings:
         def _bool(key: str, default: bool) -> bool:
             return bool(raw[key]) if key in raw else default
 
-        clipboard = str(raw.get("clipboard_mode", defaults.clipboard_mode)).strip().lower()
+        clipboard = (
+            str(raw.get("clipboard_mode", defaults.clipboard_mode)).strip().lower()
+        )
         if clipboard not in VALID_CLIPBOARD_MODES:
             clipboard = defaults.clipboard_mode
 
@@ -123,17 +125,25 @@ class SessionSettings:
             dynamic_resolution=_bool("dynamic_resolution", defaults.dynamic_resolution),
             grab_keyboard=_bool("grab_keyboard", defaults.grab_keyboard),
             grab_mouse=_bool("grab_mouse", defaults.grab_mouse),
-            sdl_hotkeys_enabled=_bool("sdl_hotkeys_enabled", defaults.sdl_hotkeys_enabled),
+            sdl_hotkeys_enabled=_bool(
+                "sdl_hotkeys_enabled", defaults.sdl_hotkeys_enabled
+            ),
             sdl_hotkey_mod=hotkey_mod,
-            local_scroll_direction=_bool("local_scroll_direction", defaults.local_scroll_direction),
+            local_scroll_direction=_bool(
+                "local_scroll_direction", defaults.local_scroll_direction
+            ),
             clipboard_mode=clipboard,
             smartcard=_bool("smartcard", defaults.smartcard),
             audio_output=_bool("audio_output", defaults.audio_output),
             microphone=_bool("microphone", defaults.microphone),
             webcam=_bool("webcam", defaults.webcam),
             printers=_bool("printers", defaults.printers),
-            usb_devices=_normalize_usb_devices(raw.get("usb_devices", defaults.usb_devices)),
-            shared_folders=_normalize_shared_folders(raw.get("shared_folders", defaults.shared_folders)),
+            usb_devices=_normalize_usb_devices(
+                raw.get("usb_devices", defaults.usb_devices)
+            ),
+            shared_folders=_normalize_shared_folders(
+                raw.get("shared_folders", defaults.shared_folders)
+            ),
             extra_args=str(raw.get("extra_args", defaults.extra_args)),
         )
 
@@ -149,7 +159,9 @@ def local_connection_key(path: Path | str) -> str:
     return f"local:{Path(path).resolve()}"
 
 
-def get_connection_overrides(cfg: dict[str, Any], connection_key: str) -> dict[str, Any]:
+def get_connection_overrides(
+    cfg: dict[str, Any], connection_key: str
+) -> dict[str, Any]:
     overrides_map = cfg.get("connection_overrides")
     if not isinstance(overrides_map, dict):
         return {}
@@ -174,7 +186,9 @@ def resolve_session_settings(
     return SessionSettings.from_dict(merged)
 
 
-def set_global_session_setting(cfg: dict[str, Any], field_name: str, value: Any) -> None:
+def set_global_session_setting(
+    cfg: dict[str, Any], field_name: str, value: Any
+) -> None:
     defaults = cfg.setdefault("session_defaults", {})
     if not isinstance(defaults, dict):
         defaults = {}

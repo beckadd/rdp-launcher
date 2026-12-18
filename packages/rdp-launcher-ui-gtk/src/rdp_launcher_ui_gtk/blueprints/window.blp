@@ -1,0 +1,141 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $RdpLauncherWindow : Adw.ApplicationWindow {
+  title: "RDP Launcher";
+  default-width: 680;
+  default-height: 600;
+
+  content: Adw.ToastOverlay toast_overlay {
+    child: Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar {
+        [start]
+        Gtk.Button refresh_btn {
+          icon-name: "view-refresh-symbolic";
+          tooltip-text: "Refresh AVD workspaces for current account";
+        }
+
+        [start]
+        Gtk.Button open_btn {
+          icon-name: "document-open-symbolic";
+          tooltip-text: "Add local .rdpw or .rdp file";
+        }
+
+        [title]
+        Gtk.MenuButton account_menu_btn {
+          tooltip-text: "Switch or manage AVD accounts";
+
+          styles [
+            "flat",
+          ]
+
+          child: Adw.ButtonContent account_btn_content {
+            icon-name: "avatar-default-symbolic";
+            label: "Accounts";
+          };
+
+          popover: Gtk.Popover account_popover {};
+        }
+
+        [end]
+        Gtk.Button prefs_btn {
+          icon-name: "emblem-system-symbolic";
+          tooltip-text: "Preferences";
+        }
+      }
+
+      [top]
+      Adw.Banner session_banner {
+        title: "";
+        button-label: "Disconnect";
+      }
+
+      content: Gtk.Stack stack {
+        transition-type: crossfade;
+
+        Gtk.StackPage {
+          name: "empty";
+
+          child: Adw.StatusPage {
+            icon-name: "computer-symbolic";
+            title: "Connect to Azure Virtual Desktop";
+            description: "Sign in with an Entra ID account to enumerate your desktops, or open a local .rdpw file.";
+
+            child: Gtk.Box {
+              orientation: horizontal;
+              spacing: 12;
+              halign: center;
+
+              Gtk.Button empty_signin_btn {
+                label: "Sign In to AVD";
+
+                styles [
+                  "suggested-action",
+                  "pill",
+                ]
+              }
+
+              Gtk.Button empty_local_btn {
+                label: "Open .rdpw File";
+
+                styles [
+                  "pill",
+                ]
+              }
+            };
+          };
+        }
+
+        Gtk.StackPage {
+          name: "main";
+
+          child: Gtk.ScrolledWindow {
+            vexpand: true;
+            hexpand: true;
+
+            child: Adw.PreferencesPage prefs_page {
+              Adw.PreferencesGroup account_status_group {}
+
+              Adw.PreferencesGroup local_group {
+                title: "Local RDP Files";
+              }
+
+              Adw.PreferencesGroup log_group {
+                Gtk.Box {
+                  orientation: vertical;
+                  spacing: 8;
+
+                  Gtk.Label status_label {
+                    label: "";
+                    halign: start;
+
+                    styles [
+                      "dim-label",
+                    ]
+                  }
+
+                  Gtk.Expander log_expander {
+                    label: "Session Output";
+
+                    child: Gtk.ScrolledWindow {
+                      min-content-height: 140;
+                      vexpand: true;
+
+                      child: Gtk.TextView log_view {
+                        editable: false;
+                        monospace: true;
+                        wrap-mode: word_char;
+                        buffer: Gtk.TextBuffer log_buffer {};
+                      };
+                    };
+                  }
+                }
+              }
+            };
+          };
+        }
+      };
+    };
+  };
+}

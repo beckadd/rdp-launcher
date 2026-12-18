@@ -1,0 +1,55 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $AddAccountDialog : Adw.Dialog {
+  title: "Add Account";
+  content-width: 420;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
+
+    content: Adw.PreferencesPage {
+      Adw.PreferencesGroup {
+        title: "Azure Virtual Desktop Account";
+        description: "Sign in with your Entra ID account to discover workspaces and desktops.";
+
+        Adw.EntryRow upn_row {
+          title: "Account (UPN / Email)";
+        }
+
+        Adw.ComboRow cloud_row {
+          title: "Azure Cloud";
+        }
+      }
+
+      Adw.PreferencesGroup {
+        Gtk.Box {
+          orientation: horizontal;
+          spacing: 12;
+          halign: center;
+          margin-top: 6;
+
+          Gtk.Button signin_btn {
+            label: "Sign In & Discover";
+            sensitive: false;
+
+            styles [
+              "suggested-action",
+              "pill",
+            ]
+          }
+
+          Gtk.Button offline_btn {
+            label: "Add Only";
+            sensitive: false;
+
+            styles [
+              "pill",
+            ]
+          }
+        }
+      }
+    };
+  };
+}
