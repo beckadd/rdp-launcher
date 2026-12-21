@@ -367,6 +367,10 @@ def build_freerdp_command(
                 raise ValueError(f"Shared folder path cannot contain commas: {path}")
             freerdp_args.append(f"/drive:{name},{path}")
 
+    # Certificate verification (issue #2: self-signed / rotating AVD host certs)
+    if cfg.cert_mode in ("tofu", "ignore"):
+        freerdp_args.append(f"/cert:{cfg.cert_mode}")
+
     # Extra FreeRDP args
     if cfg.extra_args.strip():
         freerdp_args.extend(shlex.split(cfg.extra_args))

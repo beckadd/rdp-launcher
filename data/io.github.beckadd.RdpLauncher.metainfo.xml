@@ -32,6 +32,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="1.1.1-alpha" date="2026-12-21">
+      <description>
+        <p>Clear stale xdg-desktop-portal ms-appx-web handler overrides (#1), add TLS certificate verification options (/cert:tofu and /cert:ignore) in Preferences for self-signed/rotating AVD host certs (#2), and add JWT structure, lifetime, audience, and HTTP 401 token validation.</p>
+      </description>
+    </release>
     <release version="1.1.0-alpha" date="2026-12-18">
       <description>
         <p>Add a native Qt6 / QML (Qt Quick Controls 2) UI frontend plugin (rdp-launcher-ui-qt) selectable via --ui qt or RDP_LAUNCHER_UI, migrate the GTK4/Libadwaita UI to declarative GTK Blueprints in a dedicated uv workspace package (rdp-launcher-ui-gtk), and pass default ruff and ty checks across the project.</p>

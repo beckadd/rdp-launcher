@@ -8,6 +8,7 @@ ColumnLayout {
     property string connectionKey: ""
     property var cfg: ctrl.getSettings(connectionKey)
     readonly property var clipboardValues: ["all", "remote", "local", "off"]
+    readonly property var certModeValues: ["default", "tofu", "ignore"]
 
     function reload() {
         cfg = ctrl.getSettings(connectionKey)
@@ -147,6 +148,18 @@ ColumnLayout {
                         currentIndex: Math.max(0, editor.clipboardValues.indexOf(editor.cfg.clipboard_mode || "all"))
                         onActivated: function(idx) {
                             ctrl.setSetting(editor.connectionKey, "clipboard_mode", editor.clipboardValues[idx])
+                        }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Label { text: "TLS Certificate Verification"; Layout.fillWidth: true }
+                    ComboBox {
+                        model: ["Strict (Default)", "Trust on First Use (/cert:tofu)", "Ignore Self-Signed (/cert:ignore)"]
+                        currentIndex: Math.max(0, editor.certModeValues.indexOf(editor.cfg.cert_mode || "default"))
+                        onActivated: function(idx) {
+                            ctrl.setSetting(editor.connectionKey, "cert_mode", editor.certModeValues[idx])
                         }
                     }
                 }

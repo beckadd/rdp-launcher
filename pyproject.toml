@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rdp-launcher"
-version = "1.1.0a0"
+version = "1.1.1a0"
 description = "Core launcher, auth, and FreeRDP session engine for Azure Virtual Desktop (AVD)"
 readme = "README.md"
 license = "MIT"

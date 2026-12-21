@@ -59,6 +59,27 @@ def get_aad_socket_dir() -> str:
     return runtime_dir
 
 
+def parse_stale_portal_apps(output: str, expected_app_id: str) -> list[str]:
+    """Parses `flatpak permissions desktop-used-apps` for stale ms-appx-web overrides."""
+    stale: list[str] = []
+    expected_lower = expected_app_id.strip().lower()
+    for line in output.splitlines():
+        cols = line.split()
+        if len(cols) < 4:
+            continue
+        table, obj, app, perms = cols[0], cols[1], cols[2], cols[3]
+        if table != "desktop-used-apps" or obj != "x-scheme-handler/ms-appx-web":
+            continue
+        handler = perms.split(",", 1)[0].strip().lower()
+        if (
+            handler
+            and handler not in (expected_lower, f"{expected_lower}.desktop")
+            and app not in stale
+        ):
+            stale.append(app)
+    return stale
+
+
 def ensure_handler_installed() -> None:
     if os.path.exists("/.flatpak-info"):
         flatpak_id = os.environ.get("FLATPAK_ID")
@@ -87,6 +108,33 @@ def ensure_handler_installed() -> None:
                             "default",
                             desktop_id,
                             "x-scheme-handler/ms-appx-web",
+                        ],
+                        check=False,
+                        capture_output=True,
+                    )
+                # Clear stale xdg-desktop-portal overrides (issue #1) that bypass mimeapps.list.
+                perms = subprocess.run(
+                    [
+                        "flatpak-spawn",
+                        "--host",
+                        "flatpak",
+                        "permissions",
+                        "desktop-used-apps",
+                    ],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                for stale_app in parse_stale_portal_apps(perms.stdout, flatpak_id):
+                    subprocess.run(
+                        [
+                            "flatpak-spawn",
+                            "--host",
+                            "flatpak",
+                            "permission-remove",
+                            "desktop-used-apps",
+                            "x-scheme-handler/ms-appx-web",
+                            stale_app,
                         ],
                         check=False,
                         capture_output=True,

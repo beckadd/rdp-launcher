@@ -33,6 +33,7 @@ from rdp_launcher.session_settings import (
 from . import ui_path
 
 CLIPBOARD_VALUES: tuple[str, ...] = ("all", "remote", "local", "off")
+CERT_MODE_VALUES: tuple[str, ...] = ("default", "tofu", "ignore")
 
 
 @Gtk.Template(filename=ui_path("add_account_dialog.ui"))
@@ -202,6 +203,8 @@ class _SessionSettingsEditor:
         refresh_usb_btn.connect("clicked", lambda *_: self._populate_usb_devices())
 
         # Advanced widgets
+        self.cert_mode_row: Adw.ComboRow = get("cert_mode_row")
+        self.cert_mode_row.connect("notify::selected", self._on_cert_mode_changed)
         self.extra_args_row: Adw.EntryRow = get("extra_args_row")
         self.extra_args_row.connect(
             "changed",
@@ -313,6 +316,11 @@ class _SessionSettingsEditor:
         idx = self.clipboard_row.get_selected()
         if 0 <= idx < len(CLIPBOARD_VALUES):
             self._emit("clipboard_mode", CLIPBOARD_VALUES[idx])
+
+    def _on_cert_mode_changed(self, *_args) -> None:
+        idx = self.cert_mode_row.get_selected()
+        if 0 <= idx < len(CERT_MODE_VALUES):
+            self._emit("cert_mode", CERT_MODE_VALUES[idx])
 
     def _populate_shared_folders(self) -> None:
         self._clear_group(self.folders_group)
@@ -475,6 +483,12 @@ class _SessionSettingsEditor:
             self.mic_row.set_active(s.microphone)
             self.webcam_row.set_active(s.webcam)
             self.printers_row.set_active(s.printers)
+            cert_idx = (
+                CERT_MODE_VALUES.index(s.cert_mode)
+                if s.cert_mode in CERT_MODE_VALUES
+                else 0
+            )
+            self.cert_mode_row.set_selected(cert_idx)
             self.extra_args_row.set_text(s.extra_args)
 
             self._populate_monitors()

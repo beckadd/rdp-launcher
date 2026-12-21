@@ -8,6 +8,7 @@ from typing import Any
 
 DEFAULT_SCALE = 175
 VALID_CLIPBOARD_MODES = ("all", "local", "remote", "off")
+VALID_CERT_MODES = ("default", "tofu", "ignore")
 
 
 def _normalize_monitors(raw: Any) -> list[int]:
@@ -89,6 +90,7 @@ class SessionSettings:
 
     # Shared Folders & Advanced
     shared_folders: list[dict[str, str]] = field(default_factory=list)
+    cert_mode: str = "default"
     extra_args: str = ""
 
     @classmethod
@@ -112,6 +114,10 @@ class SessionSettings:
         )
         if clipboard not in VALID_CLIPBOARD_MODES:
             clipboard = defaults.clipboard_mode
+
+        cert_mode = str(raw.get("cert_mode", defaults.cert_mode)).strip().lower()
+        if cert_mode not in VALID_CERT_MODES:
+            cert_mode = defaults.cert_mode
 
         hotkey_mod = str(raw.get("sdl_hotkey_mod", defaults.sdl_hotkey_mod)).strip()
         if not hotkey_mod:
@@ -144,6 +150,7 @@ class SessionSettings:
             shared_folders=_normalize_shared_folders(
                 raw.get("shared_folders", defaults.shared_folders)
             ),
+            cert_mode=cert_mode,
             extra_args=str(raw.get("extra_args", defaults.extra_args)),
         )
 

@@ -13,6 +13,7 @@ def test_defaults():
     assert not s.fullscreen and not s.multimon and not s.dynamic_resolution
     assert not s.grab_keyboard and not s.grab_mouse and not s.sdl_hotkeys_enabled
     assert s.clipboard_mode == "all"
+    assert s.cert_mode == "default"
     assert s.smartcard and s.audio_output and s.microphone and s.webcam
     assert not s.printers and s.usb_devices == [] and s.shared_folders == []
 

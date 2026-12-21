@@ -2,16 +2,27 @@
 
 from __future__ import annotations
 
+import base64
+import io
+import json
 import time
+import urllib.error
+from email.message import Message
 
 import pytest
 from rdp_launcher.auth import (
     AuthError,
+    TokenValidationError,
     build_authorize_url,
+    decode_jwt_claims,
     generate_pkce_pair,
+    get_valid_token,
     parse_redirect_code,
+    validate_access_token,
 )
 from rdp_launcher.avd_feed import (
+    FeedAuthError,
+    discover_avd_resources,
     parse_feed_discovery_urls,
     parse_resource_collection_xml,
 )
@@ -158,3 +169,118 @@ def test_parse_resource_collection_xml():
         "Production Workspace",
         "https://rdweb.wvd.azure.us/api/arm/v2/rdp/desk-1.rdp",
     )
+
+
+def _make_jwt(payload: dict, *, alg: str = "RS256", sig: str = "sig123") -> str:
+    def _enc(obj: dict) -> str:
+        raw = json.dumps(obj).encode("utf-8")
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+    return f"{_enc({'alg': alg, 'typ': 'JWT'})}.{_enc(payload)}.{sig}"
+
+
+@pytest.mark.parametrize(
+    "bad_token",
+    [
+        "not-a-jwt",
+        "only.two",
+        "a.b.",
+        "!!!.!!!.sig",
+        _make_jwt({"exp": time.time() + 3600}, alg="none"),
+        _make_jwt({"exp": time.time() + 3600}, alg=""),
+    ],
+)
+def test_decode_jwt_rejects_malformed_and_unsigned_tokens(bad_token):
+    with pytest.raises(TokenValidationError):
+        decode_jwt_claims(bad_token)
+
+
+def test_validate_access_token_lifetime_and_audience():
+    now = 1_700_000_000.0
+    usgov = get_cloud("usgov")
+
+    valid_tok = _make_jwt(
+        {"aud": "https://www.wvd.azure.us/", "nbf": now - 60, "exp": now + 3600}
+    )
+    claims = validate_access_token(
+        valid_tok, expected_audience=usgov.avd_resource, now=now
+    )
+    assert claims["aud"] == "https://www.wvd.azure.us/"
+
+    expired_tok = _make_jwt({"aud": usgov.avd_resource, "exp": now + 30})
+    with pytest.raises(TokenValidationError, match="expired"):
+        validate_access_token(
+            expired_tok, expected_audience=usgov.avd_resource, now=now
+        )
+
+    future_nbf_tok = _make_jwt(
+        {"aud": usgov.avd_resource, "nbf": now + 600, "exp": now + 3600}
+    )
+    with pytest.raises(TokenValidationError, match="nbf"):
+        validate_access_token(
+            future_nbf_tok, expected_audience=usgov.avd_resource, now=now
+        )
+
+    wrong_aud_tok = _make_jwt(
+        {"aud": "https://www.wvd.microsoft.com", "exp": now + 3600}
+    )
+    with pytest.raises(TokenValidationError, match="audience"):
+        validate_access_token(
+            wrong_aud_tok, expected_audience=usgov.avd_resource, now=now
+        )
+
+
+def test_get_valid_token_refreshes_or_clears_invalid_cached_jwt(monkeypatch):
+    from rdp_launcher import auth
+
+    usgov = get_cloud("usgov")
+    store = MemoryTokenStore()
+    bad_jwt = _make_jwt({"aud": "https://wrong.audience", "exp": time.time() + 3600})
+    good_jwt = _make_jwt({"aud": usgov.avd_resource, "exp": time.time() + 3600})
+
+    store.save(
+        "alice@example.mil",
+        usgov.key,
+        TokenBundle(access_token=bad_jwt, refresh_token="ref-1", expires_at=0),
+    )
+    monkeypatch.setattr(
+        auth,
+        "refresh_access_token",
+        lambda cloud, rt: TokenBundle(
+            access_token=good_jwt, refresh_token=rt, expires_at=time.time() + 3600
+        ),
+    )
+    refreshed = get_valid_token(store, "alice@example.mil", usgov)
+    assert refreshed is not None and refreshed.access_token == good_jwt
+
+    store.save(
+        "alice@example.mil",
+        usgov.key,
+        TokenBundle(access_token=bad_jwt, refresh_token="ref-bad", expires_at=0),
+    )
+
+    def _fail_refresh(cloud, rt):
+        raise AuthError("invalid_grant")
+
+    monkeypatch.setattr(auth, "refresh_access_token", _fail_refresh)
+    assert get_valid_token(store, "alice@example.mil", usgov) is None
+    assert store.load("alice@example.mil", usgov.key) is None
+
+
+def test_avd_feed_raises_feed_auth_error_on_http_401(monkeypatch):
+    def _raise_401(req, timeout=30):
+        hdrs = Message()
+        hdrs["WWW-Authenticate"] = (
+            'Bearer error="invalid_token", error_description="IDX10223"'
+        )
+        raise urllib.error.HTTPError(
+            req.full_url,
+            401,
+            "Unauthorized",
+            hdrs,
+            io.BytesIO(b"invalid_token"),
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", _raise_401)
+    with pytest.raises(FeedAuthError, match="HTTP 401"):
+        discover_avd_resources(get_cloud("usgov"), "bad.jwt.token")

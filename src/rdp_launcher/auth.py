@@ -26,6 +26,84 @@ class AuthError(RuntimeError):
     """Raised when Entra ID interactive sign-in or token refresh fails."""
 
 
+class TokenValidationError(AuthError):
+    """Raised when a JWT access token fails structure, lifetime, or audience checks."""
+
+
+def _b64url_decode_json(segment: str, label: str) -> dict:
+    if not segment:
+        raise TokenValidationError(f"JWT {label} segment is empty.")
+    padded = segment + "=" * (-len(segment) % 4)
+    try:
+        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise TokenValidationError(f"Malformed JWT {label}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise TokenValidationError(f"JWT {label} must be a JSON object.")
+    return data
+
+
+def decode_jwt_claims(token: str) -> dict:
+    """Decodes and structurally validates a compact JWS (header.payload.signature)."""
+    parts = token.strip().split(".")
+    if len(parts) != 3:
+        raise TokenValidationError("Access token is not a 3-part JWT.")
+    header_seg, payload_seg, sig_seg = parts
+    if not sig_seg:
+        raise TokenValidationError("JWT signature segment is empty.")
+    header = _b64url_decode_json(header_seg, "header")
+    alg = str(header.get("alg") or "").strip()
+    if not alg or alg.lower() == "none":
+        raise TokenValidationError(f"Rejected unsigned or missing JWT alg: {alg!r}.")
+    return _b64url_decode_json(payload_seg, "payload")
+
+
+def validate_access_token(
+    token: str,
+    *,
+    expected_audience: str | None = None,
+    now: float | None = None,
+    leeway_seconds: int = 120,
+) -> dict:
+    """Validates JWT structure, exp/nbf lifetime claims, and optional audience."""
+    claims = decode_jwt_claims(token)
+    ts = time.time() if now is None else now
+
+    exp = claims.get("exp")
+    if exp is not None:
+        try:
+            exp_val = float(exp)
+        except (TypeError, ValueError) as exc:
+            raise TokenValidationError("JWT exp claim is not numeric.") from exc
+        if ts >= (exp_val - leeway_seconds):
+            raise TokenValidationError("JWT access token is expired.")
+
+    nbf = claims.get("nbf")
+    if nbf is not None:
+        try:
+            nbf_val = float(nbf)
+        except (TypeError, ValueError) as exc:
+            raise TokenValidationError("JWT nbf claim is not numeric.") from exc
+        if ts + leeway_seconds < nbf_val:
+            raise TokenValidationError("JWT access token is not valid yet (nbf).")
+
+    if expected_audience:
+        raw_aud = claims.get("aud")
+        aud_list = (
+            raw_aud
+            if isinstance(raw_aud, list)
+            else ([raw_aud] if raw_aud is not None else [])
+        )
+        norm_expected = expected_audience.rstrip("/").lower()
+        if not any(str(a).rstrip("/").lower() == norm_expected for a in aud_list):
+            raise TokenValidationError(
+                f"JWT audience mismatch: expected {expected_audience!r}, got {raw_aud!r}."
+            )
+
+    return claims
+
+
 def generate_pkce_pair() -> tuple[str, str]:
     """Returns (code_verifier, code_challenge) using S256."""
     verifier = (
@@ -101,11 +179,27 @@ def _post_token_request(token_url: str, form_data: dict[str, str]) -> TokenBundl
     access_token = str(payload.get("access_token") or "")
     if not access_token:
         raise AuthError("Token response did not contain an access_token.")
-    expires_in = int(payload.get("expires_in") or 3600)
+
+    jwt_exp: float | None = None
+    if "." in access_token:
+        claims = validate_access_token(access_token, leeway_seconds=0)
+        if claims.get("exp") is not None:
+            jwt_exp = float(claims["exp"])
+
+    raw_expires = payload.get("expires_in")
+    try:
+        expires_in = int(raw_expires) if raw_expires is not None else 0
+    except (TypeError, ValueError):
+        expires_in = 0
+    expires_at = (
+        (time.time() + expires_in)
+        if expires_in > 0
+        else (jwt_exp or (time.time() + 3600))
+    )
     return TokenBundle(
         access_token=access_token,
         refresh_token=str(payload.get("refresh_token") or ""),
-        expires_at=time.time() + expires_in,
+        expires_at=expires_at,
         scope=str(payload.get("scope") or ""),
         token_type=str(payload.get("token_type") or "Bearer"),
     )
@@ -182,17 +276,27 @@ def get_valid_token(
     upn: str,
     cloud: AzureCloud,
 ) -> TokenBundle | None:
-    """Returns a non-expired token from the keyring, refreshing silently if needed."""
+    """Returns a non-expired, valid token from the keyring, refreshing silently if needed."""
     bundle = store.load(upn, cloud.key)
     if bundle is None:
         return None
-    if not bundle.is_expired():
+    token_ok = not bundle.is_expired()
+    if token_ok and "." in bundle.access_token:
+        try:
+            validate_access_token(
+                bundle.access_token, expected_audience=cloud.avd_resource
+            )
+        except TokenValidationError:
+            token_ok = False
+    if token_ok:
         return bundle
     if not bundle.refresh_token:
+        store.delete(upn, cloud.key)
         return None
     try:
         refreshed = refresh_access_token(cloud, bundle.refresh_token)
     except AuthError:
+        store.delete(upn, cloud.key)
         return None
     store.save(upn, cloud.key, refreshed)
     return refreshed

@@ -167,8 +167,21 @@ Adw.PreferencesPage devices_page {
 }
 
 Adw.PreferencesGroup advanced_group {
-  title: "Advanced FreeRDP Arguments";
-  description: "Optional extra command-line flags appended to sdl-freerdp (shell-quoted).";
+  title: "Advanced & Security";
+  description: "Certificate trust policy and optional extra flags appended to sdl-freerdp.";
+
+  Adw.ComboRow cert_mode_row {
+    title: "TLS Certificate Verification";
+    subtitle: "Use Trust on First Use or Ignore for self-signed/rotating AVD host certificates.";
+
+    model: Gtk.StringList {
+      strings [
+        "Strict (Default)",
+        "Trust on First Use (/cert:tofu)",
+        "Ignore Self-Signed (/cert:ignore)",
+      ]
+    };
+  }
 
   Adw.EntryRow extra_args_row {
     title: "Extra Arguments";

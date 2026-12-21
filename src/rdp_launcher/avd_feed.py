@@ -21,6 +21,10 @@ class FeedError(RuntimeError):
     """Raised when AVD feed discovery or RDP download fails."""
 
 
+class FeedAuthError(FeedError):
+    """Raised when the AVD feed rejects the bearer JWT (HTTP 401)."""
+
+
 def _local_tag(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
@@ -42,6 +46,12 @@ def _http_get_text(url: str, access_token: str, accept: str) -> tuple[str, str]:
             return resp.read().decode("utf-8-sig", errors="replace"), content_type
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")[:300]
+        if exc.code == 401:
+            www_auth = exc.headers.get("WWW-Authenticate", "") if exc.headers else ""
+            detail = www_auth or body or exc.reason
+            raise FeedAuthError(
+                f"AVD feed rejected access token (HTTP 401): {detail}"
+            ) from exc
         raise FeedError(
             f"AVD feed request failed (HTTP {exc.code}): {body or exc.reason}"
         ) from exc

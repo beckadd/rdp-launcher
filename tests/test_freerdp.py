@@ -310,3 +310,37 @@ def test_aad_helper_json_rpc_channel():
         }
     finally:
         os.close(r_out)
+
+
+def test_parse_stale_portal_apps_detects_other_handlers():
+    sample = (
+        "Table             Object                       App               Permissions             Data\n"
+        "desktop-used-apps x-scheme-handler/ms-appx-web com.google.Chrome freerdp-aad-handler,3,3 0x00\n"
+        "desktop-used-apps x-scheme-handler/ms-appx-web org.mozilla.firefox io.github.beckadd.RdpLauncher,3,3 0x00\n"
+        "desktop-used-apps x-scheme-handler/https       com.google.Chrome firefox,3,3 0x00\n"
+    )
+    stale = aad_helper.parse_stale_portal_apps(sample, "io.github.beckadd.RdpLauncher")
+    assert stale == ["com.google.Chrome"]
+
+
+@pytest.mark.parametrize(
+    ("cert_mode", "expected_flag"),
+    [
+        ("default", None),
+        ("tofu", "/cert:tofu"),
+        ("ignore", "/cert:ignore"),
+    ],
+)
+def test_build_command_cert_mode_flags(cert_mode, expected_flag):
+    cmd = freerdp.build_freerdp_command(
+        rdp_file=Path("/tmp/Desktop.rdpw"),
+        account="user@example.mil",
+        settings=SessionSettings(cert_mode=cert_mode),
+        helper_path=Path("/app/bin/freerdp-xdg-aad-helper"),
+        in_flatpak=True,
+        freerdp_bin="/app/bin/sdl-freerdp",
+    )
+    if expected_flag is None:
+        assert not any(a.startswith("/cert:") for a in cmd)
+    else:
+        assert expected_flag in cmd
